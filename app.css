@@ -54,3 +54,8 @@ a.btn{font:600 17px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-hei
 a.btn:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 button:disabled{opacity:.5;cursor:default}
 label.f input{width:100%;font:16px system-ui,sans-serif;min-height:48px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;margin-left:6px;vertical-align:middle;white-space:nowrap}
+.tag.all{background:#1f7a4d;color:#fff}.tag.loc{background:var(--line);color:var(--ink)}.tag.pend{background:#b7791f;color:#fff}
+button.danger{background:#b42318;border-color:#b42318;color:#fff}
+label.ck{display:flex;gap:8px;align-items:center;min-height:44px;font-size:15px}label.ck input{width:22px;height:22px;accent-color:var(--acc)}
+.lbtn{flex-wrap:wrap;justify-content:flex-end}

@@ -65,7 +65,8 @@
   </details>
 
   <details class="cfg" id="admin" hidden>
-    <summary>Endereços de todos (<span id="adN">0</span>)</summary>
+    <summary>Endereços corrigidos (<span id="adN">0</span>)</summary>
+    <p class="hint">Modo administrador: os seus endereços e os da lista de todos, numa lista só. <b>Todos</b> = vale para os colegas; <b>Só neste celular</b> = só para você.</p>
     <p class="file" id="shInfo"></p>
     <div class="msg" id="shMsg" role="status"></div>
     <details class="sub2" id="shWarnD" hidden><summary id="shWarnS"></summary><ul class="wlist" id="shWarn"></ul></details>
@@ -79,6 +80,8 @@
       <label class="f">Cidade<input type="text" id="adCity" placeholder="Ex.: Paiçandu" autocomplete="off"></label>
       <label class="f">Coordenadas (copiadas do Google Maps)<input type="text" id="adCoord" placeholder="-23.4521, -52.0533" autocomplete="off"></label>
       <label class="f">Observação (opcional)<input type="text" id="adObs" placeholder="Ex.: casa de esquina" autocomplete="off"></label>
+      <label class="ck"><input type="checkbox" id="adAll" checked> Valer para todos (envia para os colegas)</label>
+      <p class="hint" id="adAllWarn" hidden>Ao salvar desmarcado, este endereço sai da lista de todos e fica só neste celular.</p>
       <div class="frow"><button class="pri" id="adSave">Adicionar</button><button id="adCancel" hidden>Cancelar</button></div>
     </div>
     <div class="msg" id="adMsg" role="status"></div>
@@ -101,7 +104,7 @@
   </details>
 
   <p class="note">Sua planilha da rota é processada só no seu celular. Nenhum dado dela é enviado.</p>
-  <p class="ver">Versão 12 · 29/11/2026</p>
+  <p class="ver">Versão 13 · 29/11/2026</p>
 </div>
 
 <script src="app.js"></script>

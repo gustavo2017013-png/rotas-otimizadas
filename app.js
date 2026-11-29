@@ -152,13 +152,11 @@ function guess(){
 const val=(r,k)=>map[k]==null?'':String(r[map[k]]??'').trim();
 
 function seqOf(r){const v=val(r,'seq');const n=parseFloat(v.replace(',','.'));return v!==''&&!isNaN(n)?n:null}
-// sequência juntada: "12, 13"; casas A/B do mesmo número aparecem com a letra: "31(A), 32(B)"
+// sequência juntada: "12, 13"; pacotes sem sequência: "+" (a letra da casa, A/B, vai para as Notas)
 function seqLabel(s){
-  const seen=new Set(),nums=[];
-  for(const r of s.items){const n=seqOf(r);if(n==null)continue;const L=unitLetter(r),k=n+'|'+L;if(seen.has(k))continue;seen.add(k);nums.push({n,L})}
-  nums.sort((a,b)=>a.n-b.n||a.L.localeCompare(b.L));
-  const fmt=(t,L)=>L?`${t}(${L})`:t;
-  return [...nums.map(x=>fmt(String(x.n),x.L)),...s.items.filter(r=>seqOf(r)==null).map(r=>fmt('+',unitLetter(r)))].join(', ');
+  const nums=[...new Set(s.items.map(seqOf).filter(n=>n!=null))].sort((a,b)=>a-b);
+  const plus=s.items.filter(r=>seqOf(r)==null).length;
+  return [...nums.map(String),...Array(plus).fill('+')].join(', ');
 }
 function coord(r){const a=parseFloat(val(r,'lat').replace(',','.')),b=parseFloat(val(r,'lon').replace(',','.'));return isNaN(a)||isNaN(b)||(!a&&!b)?null:[a,b]}
 function dist(p,q){if(!p||!q)return Infinity;const dy=(p[0]-q[0])*110540,dx=(p[1]-q[1])*111320*Math.cos(p[0]*Math.PI/180);return Math.hypot(dx,dy)}
@@ -166,15 +164,36 @@ function dist(p,q){if(!p||!q)return Infinity;const dy=(p[0]-q[0])*110540,dx=(p[1
 // A coluna Stop NÃO agrupa: a Shopee põe casas vizinhas com números diferentes na mesma Stop.
 const STREET_TYPES=/\b(rua|r|avenida|av|avda|travessa|trav|tv|alameda|al|estrada|estr|est|rodovia|rod|praca|pca|pc|largo|lgo|viela|beco)\b/g;
 const NUM_RE=/^(?:n[º°o]?\.?\s*)?(\d+)\s*([a-z])?(?![\p{L}\d])/iu;
-// acha o número da casa: primeiro trecho (depois da rua) que começa com número; o que vem depois é ignorado
+// acha o número da casa: primeiro trecho (depois da rua) que começa com número; o que vem depois é ignorado.
+// O número é SÓ a parte com algarismos ("2188B" → 2188); a letra vai para as Notas.
 function findNum(a){
   const parts=String(a).split(/[,;]|\s[-–]\s/);
   for(let i=1;i<parts.length;i++){
     const m=parts[i].trim().match(NUM_RE);
-    if(m)return {street:parts.slice(0,i).join(' '),num:m[1].replace(/^0+(?=\d)/,'')+(m[2]||'').toLowerCase()};
+    if(m)return {street:parts.slice(0,i).join(' - '),num:m[1].replace(/^0+(?=\d)/,'')};
   }
   const m=String(a).match(/^(.*?\p{L}.*?)[\s,]+(?:n[º°o]?\.?\s*)?(\d+)\s*([a-z])?(?![\p{L}\d])/iu);
-  return m?{street:m[1],num:m[2].replace(/^0+(?=\d)/,'')+(m[3]||'').toLowerCase()}:null;
+  return m?{street:m[1],num:m[2].replace(/^0+(?=\d)/,'')}:null;
+}
+// trecho do nome que é bairro ("Av Silvio Alves - Jd Pioneiro") ou a cidade: não faz parte do nome da rua
+const BAIRRO_RE=/^(jd|jardim|vila|vl|parque|pq|conj|conjunto|residencial|res|centro|zona|bairro|distrito|loteamento|lot|chacara|chacaras|condominio|cond)\b/;
+function stripBairro(st,r){
+  const segs=String(st).split(/\s[-–]\s/);if(segs.length<2)return String(st);
+  const b=norm(val(r,'bairro')),c=norm(val(r,'city'));
+  const keep=[segs[0],...segs.slice(1).filter(x=>{const n=norm(x);return n&&!BAIRRO_RE.test(n)&&n!==b&&n!==c&&!isDistrict(x)})];
+  return keep.join(' - ');
+}
+// nome da cidade escrito antes da rua: "Paiçandu Anízio Monteschio, 697" → "Anízio Monteschio, 697"
+function stripCityPrefix(a,r){
+  const s=String(a),first=s.split(',')[0];
+  for(const cn of new Set([norm(val(r,'city')),cityNorm(val(r,'city'))])){
+    if(!cn)continue;const nw=cn.split(' ').length,words=first.trim().split(/\s+/);
+    if(words.length>nw&&norm(words.slice(0,nw).join(' '))===cn){
+      const rest=words.slice(nw).join(' ').replace(/^[\s\-–:,]+/,'');
+      if(/\p{L}{2,}/u.test(rest))return rest+s.slice(first.length);
+    }
+  }
+  return s;
 }
 // ===== distrito Água Boa escrito no lugar da rua =====
 // "Água Boa, 286, Rua Mandaguari"        → "Rua Mandaguari, 286"
@@ -207,49 +226,46 @@ function fixDistrict(a){
   }
   return String(a??'');
 }
-const addrOf=r=>fixDistrict(val(r,'addr'));
+const addrOf=r=>fixDistrict(stripCityPrefix(val(r,'addr'),r));
+// número da casa: só os algarismos ("335 A", "2188B", "197-B" → 335, 2188, 197)
 function houseNum(r){
   const n=val(r,'num');
-  if(n){const m=norm(n).match(/\d+[a-z]?/);if(m)return m[0].replace(/^0+(?=\d)/,'')}
+  if(n){const m=norm(n).match(/\d+/);if(m)return m[0].replace(/^0+(?=\d)/,'')}
   const f=findNum(addrOf(r));return f?f.num:'';
 }
-// só os algarismos do número (agrupa "335 A" e "335 B" no mesmo endereço)
-const houseDigits=r=>(houseNum(r).match(/\d+/)||[''])[0];
-// letra da casa: do número ("335 A", "50B") ou do complemento ("Casa A", "casa b")
-function unitLetter(r){
-  const n=houseNum(r).match(/^\d+([a-z])$/);if(n)return n[1].toUpperCase();
-  const a=String(addrOf(r)),f=findNum(a);
-  const rest=f?a.slice(a.toLowerCase().indexOf(f.street.toLowerCase())+f.street.length):a;
-  // "Casa A" / "casa b" sozinha no trecho (não pega "casa e portão", "casa a esquerda")
-  const m=rest.match(/\bcasa\s*[-:]?\s*([a-z])\s*(?=$|[,;\/\-–()])/iu);
-  return m?m[1].toUpperCase():'';
-}
+const houseDigits=houseNum;
 // cidade para comparar: sem acento/maiúscula; Água Boa é distrito de Paiçandu
 const cityNorm=v=>{const n=norm(v);return n==='agua boa'?'paicandu':n};
 const cityOf=r=>cityNorm(val(r,'city'));
 const NOT_SHOPEE='Essa planilha não está no formato da Shopee. Confira se baixou o arquivo certo.';
-function addrKey(r){
-  const a=addrOf(r),f=findNum(a),num=houseDigits(r); // casa A e casa B do mesmo número ficam juntas
-  const street=norm(f?f.street:a).replace(STREET_TYPES,' ').replace(/\s+/g,' ').trim();
-  let k=num?street+'#'+num:norm(a).replace(STREET_TYPES,' ').replace(/\s+/g,' ').trim();
-  if(!k)return '';
-  return k+'@'+cityOf(r); // a cidade (coluna City) entra: endereços iguais de cidades diferentes nunca se juntam
+// ===== quando duas linhas são a MESMA parada (mesmo número e mesma cidade são sempre obrigatórios) =====
+//  - nome igual depois de normalizar → junta (mesmo com GPS um pouco diferente)
+//  - nome igual só com erro de digitação ou com palavra faltando → junta se o GPS estiver a até 150 m
+//  - nome bem diferente, mas GPS a até 25 m e o mesmo primeiro nome → junta (ex.: "Av Silvio Barros, 1010" e "Av Silvio Alves - Jd Pioneiro, 1010")
+//  - primeiro nome diferente nunca junta ("Dr Anísio Monteschio" x "Marcelo Monteschio"; "Darcy" x "Arthur Zirondi")
+//  - CEP e bairro não contam; número diferente nunca junta, mesmo com a mesma coordenada
+const GROUP_TYPO_M=150,GROUP_NEAR_M=25;
+function sameStop(x,y){
+  if(x.k&&x.k===y.k)return true;
+  if(!x.n)return false; // sem número: só junta com nome igual
+  if(!x.t.length||!y.t.length)return false;
+  const d=dist(x.g,y.g);
+  if(d<=GROUP_TYPO_M&&nameMatch(x.t,y.t))return true;
+  if(d<=GROUP_NEAR_M&&wordCost(x.t[0],y.t[0])>=0)return true;
+  return false;
 }
 function group(){
   // o app reconhece sozinho as colunas da planilha da Shopee; sem endereço e sequência, não é a planilha certa
   if(map.addr==null||map.seq==null){stops=[];$('out').hidden=true;say(NOT_SHOPEE);return}
   say('');
-  // 1) junta linhas com o mesmo endereço, OU com latitude/longitude idênticas e o mesmo número
-  //    (a Shopee às vezes dá a mesma coordenada para casas vizinhas, ex.: 513 e 529 — essas NÃO juntam)
+  // 1) junta as linhas da mesma parada (comparando só dentro do mesmo número + mesma cidade)
   const par=rows.map((_,i)=>i);
   const find=i=>{while(par[i]!==i){par[i]=par[par[i]];i=par[i]}return i};
-  const seen={};
-  rows.forEach((r,i)=>{
-    const k=addrKey(r),c=coord(r),keys=[];
-    if(k)keys.push('A'+k);
-    if(c)keys.push('C'+c[0]+','+c[1]+'#'+houseDigits(r)+'@'+cityOf(r));
-    for(const x of keys){if(x in seen){const a=find(i),b=find(seen[x]);if(a!==b)par[Math.max(a,b)]=Math.min(a,b)}else seen[x]=i}
-  });
+  const union=(i,j)=>{const a=find(i),b=find(j);if(a!==b)par[Math.max(a,b)]=Math.min(a,b)};
+  const info=rows.map(r=>{const t=streetTokens(streetOf(r)),n=houseNum(r);return {t,n,g:coord(r),k:(n?[...t].sort().join(' '):norm(addrOf(r)).replace(STREET_TYPES,' ').replace(/\s+/g,' ').trim())}});
+  const buckets={};
+  rows.forEach((r,i)=>{if(!info[i].k&&!info[i].t.length)return;const b=cityOf(r)+'#'+info[i].n;(buckets[b]=buckets[b]||[]).push(i)});
+  for(const b in buckets){const ids=buckets[b];for(let p=0;p<ids.length;p++)for(let q=p+1;q<ids.length;q++)if(sameStop(info[ids[p]],info[ids[q]]))union(ids[p],ids[q])}
   const byRoot=new Map();let lastSeq=0;
   rows.forEach((r,i)=>{
     const sq=seqOf(r);if(sq!=null)lastSeq=sq;
@@ -278,8 +294,11 @@ function merged(s,c){
   if(c===map.seq)return s.label;
   if(c===map.lat||c===map.lon)return String(s.r[c]??'');
   const seen=new Set(),v=[];
-  for(const r of s.items){const x=String(r[c]??'').trim(),k=norm(x)||x;if(x&&!seen.has(k)){seen.add(k);v.push(x)}}
-  return v.join(c===map.code?', ':' / ');
+  // coluna Stop: números inteiros ("1", não "1.0"); Stops diferentes juntos sem repetir: "3, 4"
+  const fix=c===map.stop?(x=>x.replace(/^(-?\d+)[.,]0+$/,'$1')):(x=>x);
+  for(const r of s.items){const x=fix(String(r[c]??'').trim()),k=norm(x)||x;if(x&&!seen.has(k)){seen.add(k);v.push(x)}}
+  if(c===map.stop)v.sort((a,b)=>(parseFloat(a)||0)-(parseFloat(b)||0));
+  return v.join(c===map.code||c===map.stop?', ':' / ');
 }
 
 
@@ -306,16 +325,22 @@ function addrParts(r){
   const parts=a.split(',');
   for(let i=1;i<parts.length;i++){
     const p=parts[i].trim(),m=p.match(NUM_RE);
-    if(m){street=parts.slice(0,i).join(',').trim();num=m[1]+(m[2]?' '+m[2].toUpperCase():'');rest=[p.slice(m[0].length),...parts.slice(i+1)];break}
+    // o número é só a parte com algarismos; a letra ("2188B", "335 A") vai para o complemento/Notas
+    if(m){street=parts.slice(0,i).join(',').trim();num=m[1];rest=[(m[2]?m[2].toUpperCase()+' ':'')+p.slice(m[0].length),...parts.slice(i+1)];break}
   }
   if(!num){
     const m=a.match(/^(.*?\p{L}.*?)[\s,]+(?:n[º°o]?\.?\s*)?(\d+)\s*([a-z])?(?![\p{L}\d])/iu);
-    if(m){street=m[1].trim();num=m[2]+(m[3]?' '+m[3].toUpperCase():'');rest=a.slice(m[0].length).split(',')}
+    if(m){street=m[1].trim();num=m[2];rest=[(m[3]?m[3].toUpperCase():''),...a.slice(m[0].length).split(',')]}
   }
   const parsed=!!num;
-  const n=val(r,'num');if(n&&!num)num=n;
+  const n=val(r,'num');if(n&&!num)num=(norm(n).match(/\d+/)||[n])[0];
   if(!street)street=parts[0].trim();
-  rest=rest.map(x=>x.replace(/^[\s\-–:;.]+|[\s\-–:;.]+$/g,'').trim()).filter(x=>x&&!isPlace(x));
+  street=stripBairro(street,r);
+  const bairro=norm(val(r,'bairro'));
+  // bairro não é descrição ("Jd Pioneiro"); nome de condomínio/residencial continua nas Notas
+  rest=rest.map(x=>x.replace(/^[\s\-–:;.\/]+|[\s\-–:;.\/]+$/g,'').trim()).filter(x=>x&&!isPlace(x)&&!/^(jd|jardim|vila|vl|parque|pq|bairro|zona|distrito)\b/.test(norm(x))&&norm(x)!==bairro);
+  // "335 A, Casa A": a letra sozinha some quando o complemento já diz "Casa A"
+  if(rest.length>1&&/^[a-z]$/i.test(rest[0])&&rest.slice(1).some(x=>new RegExp('\\bcasa\\s*'+rest[0]+'\\b','i').test(norm(x))))rest.shift();
   const c=val(r,'comp');if(c&&!isNA(norm(c))&&!rest.some(x=>norm(x)===norm(c)))rest.push(c);
   return {street:street.replace(/\s+/g,' '),num,comp:rest.join(', '),parsed};
 }
@@ -331,10 +356,7 @@ function cleanStreet(s){
   let best=null;
   for(const r of s.items){const p=addrParts(r);if(p.num&&(!best||p.street.length>best.street.length))best=p}
   if(!best){const p=addrParts(s.r);return withType(p.street)+(isSN(houseNum(s.r))?', S/N':'')} // sem número: mantém "S/N"
-  // casas A e B juntas na mesma linha: o endereço mostra só o número (as letras estão na Sequência)
-  const letters=new Set(s.items.map(unitLetter).filter(Boolean));
-  const num=letters.size>1?(best.num.match(/\d+/)||[best.num])[0]:best.num;
-  return withType(best.street+', '+num);
+  return withType(best.street+', '+best.num); // só o número; letra (A/B) e descrições ficam nas Notas
 }
 // Notas (para o Circuit): o que o cliente escreveu depois do número, em toda linha.
 // Vários pacotes: sem repetir, com a quantidade. Se não der para separar o número, vai o texto original inteiro.
@@ -345,9 +367,11 @@ function notes(s){
     return String(addrOf(r)).split(',').map(x=>x.trim()).filter(x=>x&&!isNA(norm(x))).join(', ');
   });
   if(s.items.length===1)return list[0];
-  const order=[],count={},disp={};
-  for(const c of list){const k=norm(c);if(!k)continue;if(!(k in count)){count[k]=0;disp[k]=c;order.push(k)}count[k]++}
-  return order.map(k=>`${disp[k]} (${count[k]})`).join(' · ');
+  const order=[],count={},disp={};let none=0;
+  for(const c of list){const k=norm(c);if(!k){none++;continue}if(!(k in count)){count[k]=0;disp[k]=c;order.push(k)}count[k]++}
+  if(!order.length)return '';
+  // alguns pacotes sem descrição: "Casa (2) · sem complemento (1)"
+  return [...order.map(k=>`${disp[k]} (${count[k]})`),...(none?[`sem complemento (${none})`]:[])].join(' · ');
 }
 // "Apto 12 (1) · Apto 34 (2) · sem complemento (1)"; um pacote só: só o complemento dele
 function complements(s){
@@ -430,48 +454,44 @@ function checkAddr(x){
 
 // ----- reconhecer a mesma rua -----
 // tipo de via, títulos e palavras de ligação não contam; "S."/"Sta."/"Sto." = São/Santa/Santo
-const TITLES=new Set('r rua ria rau ru av ave avenida avda al alameda tv trav travessa est estr estrada rod rodovia pc pca praca lgo largo viela beco sd soldado arcebispo dom d dr doutor prof professor pe padre cel coronel sgt sargento cap capitao ten tenente gen general ver vereador pres presidente gov governador eng engenheiro dep deputado mal marechal frei cb cabo'.split(' '));
+// tipos de via e títulos (com e sem abreviação): Vereador (Ver.), Prefeito (Pref.), Deputado (Dep.), Senador, Governador (Gov.),
+// Presidente (Pres.), Professor/a (Prof./Profa.), Doutor/a (Dr./Dra.), Padre (Pe.), Dom, Arcebispo, Marechal (Mal.),
+// Coronel (Cel.), Capitão (Cap.), Tenente (Ten.), Sargento (Sgt.), Soldado (Sd.), Engenheiro (Eng.)
+const TITLES=new Set(('r rua ria rau ru av ave avenida avda al alameda tv trav travessa est estr estrada rod rodovia pc pca praca lgo largo viela beco '+
+  'ver vereador pref prefeito dep deputado sen senador gov governador pres presidente prof profa professor professora dr dra d doutor doutora '+
+  'pe padre dom arcebispo mal marechal cel coronel cap capitao ten tenente sgt sargento sd soldado eng engenheiro gen general frei cb cabo').split(' '));
 const LINK=new Set(['de','da','do','das','dos','e']);
 const SAINT=new Set(['s','sao','santo','santa','sta','sto','sto']);
 const streetTokens=s=>norm(s).split(' ').filter(t=>t&&!TITLES.has(t)&&!LINK.has(t)).map(t=>SAINT.has(t)?'sao':t);
 const numKey=n=>norm(n).replace(/\s+/g,'').replace(/^0+(?=\d)/,'');
 const numInt=n=>{const m=String(n).match(/\d+/);return m?+m[0]:NaN};
 const addrKey2=e=>cityNorm(e.cidade)+'|'+streetTokens(e.rua).join(' ')+'#'+numKey(e.numero);
-// só o nome da rua (antes do número), para não comparar com bairro/cidade/referência
-function streetOf(r){const a=addrOf(r);const f=findNum(a);return f?f.street:String(a).split(',')[0]}
+// só o nome da rua (antes do número), sem bairro/cidade/referência
+function streetOf(r){const a=addrOf(r);const f=findNum(a);return stripBairro(f?f.street:String(a).split(',')[0],r)}
 function lev(a,b){let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[b.length]}
-// ----- erro de digitação aceito no nome da rua -----
-// Total de letras diferentes no nome inteiro (contando as letras sem espaços, acentos e tipo de via):
-//   endereço corrigido (exato): até 6 letras → 1; de 7 a 14 → 2; 15 ou mais → 3
-//   endereço vizinho: no máximo 1 (para não puxar ruas parecidas, ex.: Carlos Conde x Carlos Comini)
-const typoLimit=(entryT,mode)=>{if(mode==='viz')return 1;const n=entryT.join('').length;return n<=6?1:n<=14?2:3};
-// em cada palavra: até 3 letras tem que ser igual; de 4 a 6 aceita 1; 7 ou mais aceita 2 (e nunca mais que o total)
-function tokCost(a,b,max=2){if(a===b)return 0;const L=Math.max(a.length,b.length),lim=Math.min(max,L>=7?2:L>=4?1:0);if(!lim||Math.abs(a.length-b.length)>lim)return -1;const d=lev(a,b);return d<=lim?d:-1}
-function subsetMatch(small,big,max=2){
-  let cost=0;const used=new Set(),pairs=[];
-  for(const t of small){let best=-1,bi=-1;big.forEach((u,j)=>{if(used.has(j))return;const d=tokCost(t,u,max);if(d>=0&&(best<0||d<best)){best=d;bi=j}});if(bi<0)return null;used.add(bi);cost+=best;pairs.push([t,big[bi]])}
-  return {cost,pairs};
-}
-// mesma rua: o nome do endereço está todo dentro do cadastro (endereço incompleto) ou o cadastro está todo dentro do endereço.
-// Precisa casar pelo menos 2 palavras PRINCIPAIS do cadastro (ou todas, se o nome tiver só uma). Palavra que aparece em
-// mais de uma rua cadastrada da mesma cidade (ex.: "Godoy") não é principal, para não confundir ruas que só dividem sobrenome.
-// O PRIMEIRO nome tem que ser o mesmo (aceita só 1 letra de erro): "Arthur Zirondi" nunca vira "Darcy Zirondi".
-function sameStreet(addrT,entryT,common,mode='fix'){
-  if(!addrT.length||!entryT.length)return false;
-  if(tokCost(addrT[0],entryT[0],1)<0)return false;
-  const limit=typoLimit(entryT,mode);
-  const main=entryT.filter(t=>!common.has(t));
-  const need=main.length?Math.min(2,main.length):entryT.length;
-  for(const [small,big,entryIsBig] of [[addrT,entryT,true],[entryT,addrT,false]]){
-    if(small.length<Math.min(2,entryT.length))continue;
-    const m=subsetMatch(small,big,limit);if(!m||m.cost>limit)continue;
-    const hitEntry=m.pairs.map(p=>entryIsBig?p[1]:p[0]);
-    // o primeiro nome (já conferido acima) sempre conta como palavra principal: "Paulo Gilmar" ≠ "Paulo Afonso"
-    const hits=main.length?hitEntry.filter(t=>!common.has(t)||t===entryT[0]).length:hitEntry.length;
-    if(hits>=need)return true;
+// ----- comparar nomes de rua PALAVRA POR PALAVRA -----
+// a) erro de digitação dentro de uma palavra: até 6 letras → 1; de 7 a 10 → 2; 11 ou mais → 3
+//    ("Berlofa" = "Berloffa"; "Montesquio" = "Monteschio"; "beanco" = "Branco"; "férias" = "farias")
+// b) palavra faltando é aceita se TODAS as outras baterem ("Marcelo Monteschio" = "Primo Marcelo Monteschio")
+// c) uma palavra inteira diferente = ruas diferentes ("Dr Anísio Monteschio" x "Marcelo Monteschio"; "Darcy" x "Arthur Zirondi")
+const wordLimit=L=>L<=2?0:L<=6?1:L<=10?2:3;
+function wordCost(a,b){if(!a||!b)return -1;if(a===b)return 0;const lim=wordLimit(Math.max(a.length,b.length));if(!lim||Math.abs(a.length-b.length)>lim)return -1;const d=lev(a,b);return d<=lim?d:-1}
+// devolve {cost, missing} quando é a mesma rua; null quando não é. maxTotal limita o total de letras erradas.
+function nameMatch(a,b,maxTotal=Infinity){
+  if(!a.length||!b.length)return null;
+  const [s,l]=a.length<=b.length?[a,b]:[b,a];
+  if(s.length<Math.min(2,l.length))return null; // um sobrenome sozinho ("Godoy") não basta
+  const used=new Set();let cost=0;
+  for(const t of s){
+    let best=-1,bi=-1;
+    l.forEach((u,j)=>{if(used.has(j))return;const d=wordCost(t,u);if(d>=0&&(best<0||d<best)){best=d;bi=j}});
+    if(bi<0)return null; // palavra inteira diferente
+    used.add(bi);cost+=best;
   }
-  return false;
+  return cost<=maxTotal?{cost,missing:l.length-s.length}:null;
 }
+// endereço corrigido: regra acima; endereço vizinho: no máximo 1 letra de diferença no total
+function sameStreet(addrT,entryT,common,mode='fix'){return !!nameMatch(addrT,entryT,mode==='viz'?1:Infinity)}
 
 // ----- listas: "Meus endereços corrigidos" (este celular) e "Endereços de todos" (planilha do Google) -----
 // A lista de todos é LIDA pelo CSV publicado (todo mundo, em silêncio). Só o administrador (com a chave salva
@@ -675,11 +695,13 @@ function drawLists(){
   $('myN').textContent=mine.length;
   $('myList').innerHTML=mine.map((e,i)=>itemHtml(e,i,true)).join('')||'<li class="hint">Nenhum endereço corrigido neste celular.</li>';
   $('myCopy').disabled=!mine.length;
-  // endereços de todos: só aparece para o administrador
+  // administrador: UMA lista só (os meus + os de todos), cada um com etiqueta; os colegas continuam só com "Meus endereços corrigidos"
   const admin=isAdmin();
-  $('admin').hidden=!admin;$('adPush').hidden=!admin;
+  $('admin').hidden=!admin;$('mylist').hidden=admin;
   if(!admin)return;
-  adCache=sharedView();
+  adCache=adminItems();
+  const loc=adCache.filter(x=>!x.todos).length;
+  $('adPush').hidden=!loc;$('adPush').textContent=loc===1?'Enviar o endereço “Só neste celular” para todos':`Enviar os ${loc} endereços “Só neste celular” para todos`;
   $('adN').textContent=adCache.length;
   $('shInfo').textContent=shared.at?`Lista de todos atualizada em ${fmtDate(shared.at)}, ${shared.entries.length} endereço${shared.entries.length===1?'':'s'}.`:(cfg().csv?'A lista de todos ainda não foi baixada.':'O link da lista de todos ainda não foi colocado no app.');
   const st=$('shMsg');st.textContent=shStatus;st.style.display=shStatus?'block':'none';
@@ -688,14 +710,28 @@ function drawLists(){
   $('shWarn').innerHTML=shared.warnings.map(w=>`<li>${esc(w)}</li>`).join('');
   const qn=queue.length,q=$('adQueue');q.textContent=qn?`${qn} mudança${qn>1?'s':''} esperando internet para ser enviada${qn>1?'s':''}. O app tenta de novo sozinho.`:'';q.style.display=qn?'block':'none';
   const s=norm($('adSearch').value);
-  const shown=adCache.map((e,i)=>[e,i]).filter(([e])=>!s||norm(`${e.rua} ${e.numero} ${e.cidade} ${e.obs}`).includes(s));
-  $('adList').innerHTML=shown.map(([e,i])=>itemHtml(e,i,true)).join('')||`<li class="hint">${s?'Nada encontrado.':'Nenhum endereço na lista de todos.'}</li>`;
+  const shown=adCache.map((x,i)=>[x,i]).filter(([x])=>!s||norm(`${x.e.rua} ${x.e.numero} ${x.e.cidade} ${x.e.obs}`).includes(s));
+  $('adList').innerHTML=shown.map(([x,i])=>{
+    const e=x.e,tag=x.pend?'<span class="tag pend">Pendente de envio</span>':x.todos?'<span class="tag all">Todos</span>':'<span class="tag loc">Só neste celular</span>';
+    const send=!x.todos?`<button data-s="${i}">Enviar para todos</button>`:'';
+    const del=adConfirm===i?`<button class="danger" data-i="${i}">Confirmar: apagar</button>`:`<button data-i="${i}" aria-label="Apagar ${esc(e.rua)}">Apagar</button>`;
+    return `<li><span>${esc(e.rua)}, ${esc(numTxt(e.numero))} ${tag}<small>${esc(e.cidade)} · ${esc(fmtC(e.coord))}${e.obs?' · '+esc(e.obs):''}</small></span><span class="lbtn">${send}<button data-e="${i}" aria-label="Editar ${esc(e.rua)}">Editar</button>${del}</span></li>`;
+  }).join('')||`<li class="hint">${s?'Nada encontrado.':'Nenhum endereço corrigido ainda.'}</li>`;
+}
+// lista única do administrador: endereços de todos (com as mudanças pendentes) + os que estão só neste celular
+let adConfirm=-1;
+function adminItems(){
+  const view=sharedView(),vk=new Set(view.map(addrKey2));
+  const pend=e=>queue.some(op=>(op.id&&e.id&&op.id===e.id&&op.acao!=='apagar')||(op.endereco&&addrKey2(op.endereco)===addrKey2(e)));
+  const items=view.map(e=>({e,todos:true,pend:pend(e),mi:mine.findIndex(m=>addrKey2(m)===addrKey2(e))}));
+  mine.forEach((m,i)=>{if(!vk.has(addrKey2(m)))items.push({e:m,todos:false,pend:false,mi:i})});
+  return items;
 }
 const lastCity=()=>{try{return localStorage.getItem(CITY_KEY)||'Paiçandu'}catch(e){return 'Paiçandu'}};
 const rememberCity=c=>{try{localStorage.setItem(CITY_KEY,c)}catch(e){}};
 // formulário genérico (meus endereços / endereços de todos)
 const F=p=>({rua:$(p+'Rua'),num:$(p+'Num'),city:$(p+'City'),coord:$(p+'Coord'),obs:$(p+'Obs'),title:$(p+'FormT'),save:$(p+'Save'),cancel:$(p+'Cancel')});
-function formReset(p){const f=F(p);f.title.textContent='Adicionar endereço';f.save.textContent='Adicionar';f.cancel.hidden=true;for(const k of ['rua','num','coord','obs'])f[k].value='';f.city.value=lastCity()}
+function formReset(p){const f=F(p);f.title.textContent='Adicionar endereço';f.save.textContent='Adicionar';f.cancel.hidden=true;for(const k of ['rua','num','coord','obs'])f[k].value='';f.city.value=lastCity();if(p==='ad'){$('adAll').checked=true;$('adAllWarn').hidden=true}}
 function formFill(p,e,title){const f=F(p);f.rua.value=e.rua;f.num.value=e.numero||'';f.city.value=e.cidade;f.coord.value=fmtC(e.coord);f.obs.value=e.obs||'';f.title.textContent=title;f.save.textContent='Salvar';f.cancel.hidden=false;f.coord.scrollIntoView({block:'center'});f.coord.focus()}
 const formRead=p=>{const f=F(p);return checkAddr({rua:f.rua.value,numero:f.num.value,cidade:f.city.value,coord:f.coord.value,obs:f.obs.value})};
 // meus endereços corrigidos
@@ -726,39 +762,55 @@ $('myCopy').addEventListener('click',async()=>{
   }
   mySay(ok?`${mine.length} endereço${mine.length===1?'':'s'} copiado${mine.length===1?'':'s'}. Cole no WhatsApp e mande para o Gustavo incluir para todos.`:'Não deu para copiar automaticamente neste celular.');
 });
-// endereços de todos (administrador)
+// lista única do administrador. "Valer para todos" (marcado por padrão): salva neste celular E envia para a lista de todos.
+// Desmarcado: fica só neste celular. Editar/apagar um endereço de todos atualiza a lista de todos sozinho.
+const antes=e=>({rua:e.rua,numero:e.numero,cidade:e.cidade});
 function saveAdminForm(){
   if(!isAdmin())return;
   const c=formRead('ad');if(c.err){adSay('Não salvei: '+c.err+'.');return}
-  const e=c.e;
-  const list=sharedView();
-  if(list.some(x=>addrKey2(x)===addrKey2(e)&&!(adEdit&&((adEdit.id&&x.id===adEdit.id)||addrKey2(x)===addrKey2(adEdit))))){adSay('Esse endereço já está na lista de todos. Toque em Editar nele para mudar.');return}
+  const e=c.e,all=$('adAll').checked,ed=adEdit;
+  if(adminItems().some(x=>addrKey2(x.e)===addrKey2(e)&&!(ed&&addrKey2(x.e)===addrKey2(ed.e)))){adSay('Esse endereço já está na lista. Toque em Editar nele para mudar.');return}
   rememberCity(e.cidade);
-  let op;
-  if(adEdit)op={acao:'editar',id:adEdit.id||'',antes:{rua:adEdit.rua,numero:adEdit.numero,cidade:adEdit.cidade},endereco:e};
-  else op={acao:'adicionar',id:newId(),endereco:e};
-  adEdit=null;formReset('ad');adSay('Enviando…');
-  enqueue(op).then(afterSend());
+  // 1) neste celular
+  const mi=ed?mine.findIndex(m=>addrKey2(m)===addrKey2(ed.e)):-1;
+  if(mi>=0)mine[mi]=e;else mine.push(e);
+  saveMine();
+  // 2) lista de todos
+  let op=null;
+  if(ed&&ed.todos)op=all?{acao:'editar',id:ed.e.id||'',antes:antes(ed.e),endereco:e}:{acao:'apagar',id:ed.e.id||'',antes:antes(ed.e)};
+  else if(all)op={acao:'adicionar',id:newId(),endereco:e};
+  adEdit=null;formReset('ad');drawLists();if(stops.length)render();
+  if(!op){adSay(ed&&ed.todos?'Salvo só neste celular (saiu da lista de todos).':'Salvo só neste celular.');return}
+  adSay('Enviando para todos…');enqueue(op).then(afterSend('Sem internet agora: ficou “Pendente de envio” e o app tenta de novo sozinho.'));
 }
 $('adSave').addEventListener('click',saveAdminForm);
 $('adCancel').addEventListener('click',()=>{adEdit=null;formReset('ad');adSay('')});
 for(const id of ['adRua','adNum','adCity','adCoord','adObs'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveAdminForm()}});
+$('adAll').addEventListener('change',()=>{$('adAllWarn').hidden=!(adEdit&&adEdit.todos&&!$('adAll').checked)});
 $('adSearch').addEventListener('input',drawLists);
 $('adList').addEventListener('click',e=>{
-  const ed=e.target.closest('button[data-e]'),rm=e.target.closest('button[data-i]');
-  if(ed){const x=adCache[+ed.dataset.e];adEdit={...x};formFill('ad',x,`Editando: ${x.rua}, ${numTxt(x.numero)}`);adSay('');return}
-  if(rm){const x=adCache[+rm.dataset.i];adSay('Apagando…');
-    enqueue({acao:'apagar',id:x.id||'',antes:{rua:x.rua,numero:x.numero,cidade:x.cidade}}).then(afterSend())}
+  const ed=e.target.closest('button[data-e]'),rm=e.target.closest('button[data-i]'),sd=e.target.closest('button[data-s]');
+  if(ed){const x=adCache[+ed.dataset.e];adEdit={...x};adConfirm=-1;formFill('ad',x.e,`Editando: ${x.e.rua}, ${numTxt(x.e.numero)}`);$('adAll').checked=x.todos;$('adAllWarn').hidden=true;adSay('');drawLists();return}
+  if(sd){const x=adCache[+sd.dataset.s];adSay('Enviando para todos…');enqueue({acao:'adicionar',id:newId(),endereco:x.e}).then(afterSend('Sem internet agora: ficou “Pendente de envio” e o app tenta de novo sozinho.'));return}
+  if(rm){
+    const i=+rm.dataset.i;
+    if(adConfirm!==i){adConfirm=i;drawLists();adSay('Toque em “Confirmar: apagar” para apagar'+(adCache[i].todos?' (sai da lista de todos também).':'.'));return}
+    const x=adCache[i];adConfirm=-1;
+    if(x.mi>=0){mine.splice(x.mi,1);saveMine()}
+    if(adEdit&&addrKey2(adEdit.e)===addrKey2(x.e)){adEdit=null;formReset('ad')}
+    if(stops.length)render();
+    if(x.todos){adSay('Apagando da lista de todos…');enqueue({acao:'apagar',id:x.e.id||'',antes:antes(x.e)}).then(afterSend('Sem internet agora: ficou pendente e o app tenta de novo sozinho.'))}
+    else{drawLists();adSay(`Apagado: ${x.e.rua}, ${numTxt(x.e.numero)}.`)}
+  }
 });
-// manda os "Meus endereços corrigidos" deste celular para a lista de todos (sem repetir)
+// manda de uma vez todos os "Só neste celular" para a lista de todos
 $('adPush').addEventListener('click',()=>{
   if(!isAdmin())return;
-  const have=new Set(sharedView().map(addrKey2));
-  const add=mine.filter(e=>!have.has(addrKey2(e)));
-  if(!add.length){adSay('Todos os seus endereços corrigidos já estão na lista de todos.');return}
+  const add=adminItems().filter(x=>!x.todos).map(x=>x.e);
+  if(!add.length){adSay('Todos os seus endereços já estão na lista de todos.');return}
   for(const e of add)queue.push({acao:'adicionar',id:newId(),endereco:e,q:Date.now()});
   lsSet(QUEUE_KEY,queue);adSay(`Enviando ${add.length} endereço${add.length>1?'s':''}…`);drawLists();
-  flushQueue().then(afterSend('Não consegui enviar tudo agora. Guardei e o app tenta de novo sozinho.'));
+  flushQueue().then(afterSend('Não consegui enviar tudo agora. Ficou “Pendente de envio” e o app tenta de novo sozinho.'));
 });
 $('shNow').addEventListener('click',()=>refreshShared());
 // configurações: chave de administrador (fica só neste celular) e endereço do Apps Script
@@ -769,7 +821,7 @@ $('cfSave').addEventListener('click',async()=>{
   if(!okScriptUrl(script)){cfSay('O endereço do Apps Script precisa começar com https://script.google.com/macros/s/ e terminar com /exec.');return}
   lsSet(ADM_KEY,{key,script,ok:false});cfSay('Conferindo a chave…');
   let j=null;try{j=await callScript({acao:'testar'})}catch(e){}
-  if(j&&j.ok){lsSet(ADM_KEY,{key,script,ok:true});cfSay('Chave aceita. A área “Endereços de todos” apareceu.');refreshShared();flushQueue()}
+  if(j&&j.ok){lsSet(ADM_KEY,{key,script,ok:true});cfSay('Chave aceita. Agora “Endereços corrigidos” mostra os seus e os de todos numa lista só.');refreshShared();flushQueue()}
   else if(j&&j.erro==='chave'){lsSet(ADM_KEY,{key,script,ok:false});cfSay('Chave recusada. Confira se copiou a chave inteira.')}
   else cfSay('Não consegui falar com o Apps Script agora (sem internet ou endereço errado). Guardei; tente “Salvar” de novo depois.');
   cfgFormFill();drawLists();
