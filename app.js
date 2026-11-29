@@ -412,25 +412,34 @@ const addrKey2=e=>cityNorm(e.cidade)+'|'+streetTokens(e.rua).join(' ')+'#'+numKe
 // só o nome da rua (antes do número), para não comparar com bairro/cidade/referência
 function streetOf(r){const a=addrOf(r);const f=findNum(a);return f?f.street:String(a).split(',')[0]}
 function lev(a,b){let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[b.length]}
-// erro de digitação aceito: 1 letra em palavras de 4 a 6 letras, 2 letras em palavras maiores
-function tokCost(a,b){if(a===b)return 0;const L=Math.max(a.length,b.length),lim=L>=7?2:L>=4?1:0;if(!lim||Math.abs(a.length-b.length)>lim)return -1;const d=lev(a,b);return d<=lim?d:-1}
-function subsetMatch(small,big){
+// ----- erro de digitação aceito no nome da rua -----
+// Total de letras diferentes no nome inteiro (contando as letras sem espaços, acentos e tipo de via):
+//   endereço corrigido (exato): até 6 letras → 1; de 7 a 14 → 2; 15 ou mais → 3
+//   endereço vizinho: no máximo 1 (para não puxar ruas parecidas, ex.: Carlos Conde x Carlos Comini)
+const typoLimit=(entryT,mode)=>{if(mode==='viz')return 1;const n=entryT.join('').length;return n<=6?1:n<=14?2:3};
+// em cada palavra: até 3 letras tem que ser igual; de 4 a 6 aceita 1; 7 ou mais aceita 2 (e nunca mais que o total)
+function tokCost(a,b,max=2){if(a===b)return 0;const L=Math.max(a.length,b.length),lim=Math.min(max,L>=7?2:L>=4?1:0);if(!lim||Math.abs(a.length-b.length)>lim)return -1;const d=lev(a,b);return d<=lim?d:-1}
+function subsetMatch(small,big,max=2){
   let cost=0;const used=new Set(),pairs=[];
-  for(const t of small){let best=-1,bi=-1;big.forEach((u,j)=>{if(used.has(j))return;const d=tokCost(t,u);if(d>=0&&(best<0||d<best)){best=d;bi=j}});if(bi<0)return null;used.add(bi);cost+=best;pairs.push([t,big[bi]])}
+  for(const t of small){let best=-1,bi=-1;big.forEach((u,j)=>{if(used.has(j))return;const d=tokCost(t,u,max);if(d>=0&&(best<0||d<best)){best=d;bi=j}});if(bi<0)return null;used.add(bi);cost+=best;pairs.push([t,big[bi]])}
   return {cost,pairs};
 }
 // mesma rua: o nome do endereço está todo dentro do cadastro (endereço incompleto) ou o cadastro está todo dentro do endereço.
 // Precisa casar pelo menos 2 palavras PRINCIPAIS do cadastro (ou todas, se o nome tiver só uma). Palavra que aparece em
 // mais de uma rua cadastrada da mesma cidade (ex.: "Godoy") não é principal, para não confundir ruas que só dividem sobrenome.
-function sameStreet(addrT,entryT,common){
+// O PRIMEIRO nome tem que ser o mesmo (aceita só 1 letra de erro): "Arthur Zirondi" nunca vira "Darcy Zirondi".
+function sameStreet(addrT,entryT,common,mode='fix'){
   if(!addrT.length||!entryT.length)return false;
+  if(tokCost(addrT[0],entryT[0],1)<0)return false;
+  const limit=typoLimit(entryT,mode);
   const main=entryT.filter(t=>!common.has(t));
   const need=main.length?Math.min(2,main.length):entryT.length;
   for(const [small,big,entryIsBig] of [[addrT,entryT,true],[entryT,addrT,false]]){
     if(small.length<Math.min(2,entryT.length))continue;
-    const m=subsetMatch(small,big);if(!m||m.cost>2)continue;
+    const m=subsetMatch(small,big,limit);if(!m||m.cost>limit)continue;
     const hitEntry=m.pairs.map(p=>entryIsBig?p[1]:p[0]);
-    const hits=main.length?hitEntry.filter(t=>!common.has(t)).length:hitEntry.length;
+    // o primeiro nome (já conferido acima) sempre conta como palavra principal: "Paulo Gilmar" ≠ "Paulo Afonso"
+    const hits=main.length?hitEntry.filter(t=>!common.has(t)||t===entryT[0]).length:hitEntry.length;
     if(hits>=need)return true;
   }
   return false;
@@ -443,7 +452,7 @@ const MY_KEY='rotasMinhaLista',SH_KEY='rotasListaCompartilhada',CFG_KEY='rotasCo
 const ADM_KEY='rotasAdmin',QUEUE_KEY='rotasAdminFila',RECENT_KEY='rotasAdminRecentes';
 const OLD_FIX='rotasEnderecosCorrigidos',OLD_STREETS=['rotasRuasGpsErrado2','rotasRuasGpsErrado'];
 // link do CSV publicado da planilha de todos (preenchido pelo dono do app; não é segredo: só dá para LER)
-const DEFAULT_CSV='';
+const DEFAULT_CSV='https://docs.google.com/spreadsheets/d/e/2PACX-1vSwLpTIc0vUCEfKcDWVfWFNB6hCf6kwrVJYbECzkTtbolultHtdjQfOOVbcvFMnFkmuCwIGbsEvdpul/pub?gid=797823147&single=true&output=csv';
 const lsGet=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
 const newId=()=>{const a=new Uint8Array(12);crypto.getRandomValues(a);return [...a].map(b=>b.toString(16).padStart(2,'0')).join('')};
@@ -603,9 +612,9 @@ function computeGps(){
       const city=idx[cityOf(r)];if(!city)continue;
       if(isDistrict(streetOf(r)))continue; // "Água Boa" sozinho não é nome de rua: não compara nem calcula vizinho
       const t=streetTokens(streetOf(r)),nk=numKey(houseNum(r));
-      const cands=[...city.streets.values()].filter(st=>sameStreet(t,st.t,city.common));
-      if(!cands.length)continue;
-      const entries=cands.flatMap(st=>st.entries);
+      const streets=[...city.streets.values()];
+      const entries=streets.filter(st=>sameStreet(t,st.t,city.common,'fix')).flatMap(st=>st.entries); // tolerância do endereço exato
+      if(!entries.length)continue;
       if(!nk){
         // linha SEM número: só vale cadastro sem número (ex.: "Correios, S/N")
         const ex=entries.find(e=>!numKey(e.numero));
@@ -615,9 +624,10 @@ function computeGps(){
       // a) endereço exato (cadastro com o mesmo número)
       const ex=entries.find(e=>numKey(e.numero)&&numKey(e.numero)===nk);
       if(ex){s.gps={tipo:'fix',coord:ex.coord,src:ex.src};tot.fix++;break}
-      // b) endereço vizinho (só cadastros com número)
+      // b) endereço vizinho (só cadastros com número; tolerância menor: no máximo 1 letra)
       const n=numInt(nk);if(isNaN(n))continue;
-      const exp=expectedPoint(entries,n);if(!exp)continue;
+      const vizEntries=streets.filter(st=>sameStreet(t,st.t,city.common,'viz')).flatMap(st=>st.entries);
+      const exp=vizEntries.length?expectedPoint(vizEntries,n):null;if(!exp)continue;
       if(shopee&&dist(shopee,exp)<=VIZ_RAIO)break; // GPS da Shopee perto do esperado: mantém
       s.gps={tipo:'viz',coord:exp.map(v=>+v.toFixed(7))};tot.viz++;break;
     }
