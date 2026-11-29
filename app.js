@@ -152,10 +152,13 @@ function guess(){
 const val=(r,k)=>map[k]==null?'':String(r[map[k]]??'').trim();
 
 function seqOf(r){const v=val(r,'seq');const n=parseFloat(v.replace(',','.'));return v!==''&&!isNaN(n)?n:null}
+// sequência juntada: "12, 13"; casas A/B do mesmo número aparecem com a letra: "31(A), 32(B)"
 function seqLabel(s){
-  const nums=[...new Set(s.items.map(seqOf).filter(n=>n!=null))].sort((a,b)=>a-b);
-  const plus=s.items.filter(r=>seqOf(r)==null).length;
-  return [...nums.map(String),...Array(plus).fill('+')].join(', ');
+  const seen=new Set(),nums=[];
+  for(const r of s.items){const n=seqOf(r);if(n==null)continue;const L=unitLetter(r),k=n+'|'+L;if(seen.has(k))continue;seen.add(k);nums.push({n,L})}
+  nums.sort((a,b)=>a.n-b.n||a.L.localeCompare(b.L));
+  const fmt=(t,L)=>L?`${t}(${L})`:t;
+  return [...nums.map(x=>fmt(String(x.n),x.L)),...s.items.filter(r=>seqOf(r)==null).map(r=>fmt('+',unitLetter(r)))].join(', ');
 }
 function coord(r){const a=parseFloat(val(r,'lat').replace(',','.')),b=parseFloat(val(r,'lon').replace(',','.'));return isNaN(a)||isNaN(b)||(!a&&!b)?null:[a,b]}
 function dist(p,q){if(!p||!q)return Infinity;const dy=(p[0]-q[0])*110540,dx=(p[1]-q[1])*111320*Math.cos(p[0]*Math.PI/180);return Math.hypot(dx,dy)}
@@ -178,14 +181,25 @@ function findNum(a){
 // "Avenida ipiranga - Agua boa, 211, Casa" → "Avenida ipiranga, 211, Casa"
 // Vale para o endereço exportado, o agrupamento e a comparação com os endereços cadastrados.
 const isDistrict=p=>/^(distrito( de)? )?agua boa$/.test(norm(p));
+// a rua que vem depois do número é aceita se tiver tipo de via com nome ("Rua Mandaguari")
+// ou se for uma rua cadastrada nas listas ("Mandaguari") — assim "Casa", "Fundos" etc. nunca viram rua
+const DISTRICT_FIRST=/^\s*(?:distrito\s+(?:de\s+)?)?[aá]gua\s+boa\s*[,;\-–]?\s*(?:n[º°o]?\.?\s*)?(\d+\s*[a-z]?)(?![\p{L}\d])\s*[,;\-–]?\s*(.+)$/iu;
+function looksLikeStreet(via){
+  const n=norm(via);if(!n||isDistrict(via))return false;
+  if(HAS_TYPE.test(n)&&n.split(' ').length>=2)return true;
+  const t=streetTokens(via);if(!t.length)return false;
+  try{return [...mine,...shared.entries].some(e=>{const et=streetTokens(e.rua);return et.length&&sameStreet(t,et,new Set(),'fix')})}catch(e){return false}
+}
 function fixDistrict(a){
-  const parts=String(a??'').split(',');
-  // distrito antes do número e a rua (com tipo de via e nome) depois
-  if(parts.length>=3&&isDistrict(parts[0])){
-    const num=parts[1].trim(),via=parts[2].trim();
-    if(/^(?:n[º°o]?\.?\s*)?\d+\s*[a-z]?$/iu.test(num)&&HAS_TYPE.test(norm(via))&&norm(via).split(' ').length>=2)
-      return [via,num,...parts.slice(3)].join(',');
+  const s=String(a??'');
+  // distrito antes do número e a rua depois: "Água Boa, 286, Rua Mandaguari", "Agua boa 286 rua mandaguari",
+  // "Água Boa, 286 - Rua Mandaguari", "Água Boa,286,Mandaguari" (Mandaguari cadastrada)
+  const m=s.match(DISTRICT_FIRST);
+  if(m){
+    const rest=m[2].split(','),via=rest[0].trim();
+    if(looksLikeStreet(via))return [via,m[1].trim(),...rest.slice(1)].join(',');
   }
+  const parts=s.split(',');
   // "- Água Boa" / "Água Boa" colado no nome da rua (antes do número)
   if(parts.length>=2&&!isDistrict(parts[0])){
     const st=parts[0].replace(/\s*[-–]\s*(?:distrito\s+(?:de\s+)?)?[aá]gua\s+boa\s*$/iu,'').replace(/^\s*(?:distrito\s+(?:de\s+)?)?[aá]gua\s+boa\s*[-–]\s*/iu,'');
@@ -199,12 +213,23 @@ function houseNum(r){
   if(n){const m=norm(n).match(/\d+[a-z]?/);if(m)return m[0].replace(/^0+(?=\d)/,'')}
   const f=findNum(addrOf(r));return f?f.num:'';
 }
+// só os algarismos do número (agrupa "335 A" e "335 B" no mesmo endereço)
+const houseDigits=r=>(houseNum(r).match(/\d+/)||[''])[0];
+// letra da casa: do número ("335 A", "50B") ou do complemento ("Casa A", "casa b")
+function unitLetter(r){
+  const n=houseNum(r).match(/^\d+([a-z])$/);if(n)return n[1].toUpperCase();
+  const a=String(addrOf(r)),f=findNum(a);
+  const rest=f?a.slice(a.toLowerCase().indexOf(f.street.toLowerCase())+f.street.length):a;
+  // "Casa A" / "casa b" sozinha no trecho (não pega "casa e portão", "casa a esquerda")
+  const m=rest.match(/\bcasa\s*[-:]?\s*([a-z])\s*(?=$|[,;\/\-–()])/iu);
+  return m?m[1].toUpperCase():'';
+}
 // cidade para comparar: sem acento/maiúscula; Água Boa é distrito de Paiçandu
 const cityNorm=v=>{const n=norm(v);return n==='agua boa'?'paicandu':n};
 const cityOf=r=>cityNorm(val(r,'city'));
 const NOT_SHOPEE='Essa planilha não está no formato da Shopee. Confira se baixou o arquivo certo.';
 function addrKey(r){
-  const a=addrOf(r),f=findNum(a),num=houseNum(r);
+  const a=addrOf(r),f=findNum(a),num=houseDigits(r); // casa A e casa B do mesmo número ficam juntas
   const street=norm(f?f.street:a).replace(STREET_TYPES,' ').replace(/\s+/g,' ').trim();
   let k=num?street+'#'+num:norm(a).replace(STREET_TYPES,' ').replace(/\s+/g,' ').trim();
   if(!k)return '';
@@ -222,7 +247,7 @@ function group(){
   rows.forEach((r,i)=>{
     const k=addrKey(r),c=coord(r),keys=[];
     if(k)keys.push('A'+k);
-    if(c)keys.push('C'+c[0]+','+c[1]+'#'+houseNum(r)+'@'+cityOf(r));
+    if(c)keys.push('C'+c[0]+','+c[1]+'#'+houseDigits(r)+'@'+cityOf(r));
     for(const x of keys){if(x in seen){const a=find(i),b=find(seen[x]);if(a!==b)par[Math.max(a,b)]=Math.min(a,b)}else seen[x]=i}
   });
   const byRoot=new Map();let lastSeq=0;
@@ -306,7 +331,10 @@ function cleanStreet(s){
   let best=null;
   for(const r of s.items){const p=addrParts(r);if(p.num&&(!best||p.street.length>best.street.length))best=p}
   if(!best){const p=addrParts(s.r);return withType(p.street)+(isSN(houseNum(s.r))?', S/N':'')} // sem número: mantém "S/N"
-  return withType(best.street+', '+best.num);
+  // casas A e B juntas na mesma linha: o endereço mostra só o número (as letras estão na Sequência)
+  const letters=new Set(s.items.map(unitLetter).filter(Boolean));
+  const num=letters.size>1?(best.num.match(/\d+/)||[best.num])[0]:best.num;
+  return withType(best.street+', '+num);
 }
 // Notas (para o Circuit): o que o cliente escreveu depois do número, em toda linha.
 // Vários pacotes: sem repetir, com a quantidade. Se não der para separar o número, vai o texto original inteiro.
