@@ -382,6 +382,14 @@ function complements(s){
   if(!order.length)return '';
   return [...order.map(k=>`${disp[k]} (${count[k]})`),...(none?[`sem complemento (${none})`]:[])].join(' · ');
 }
+// endereço que vai para o Circuit: rua + número + a descrição do cliente depois do número, como na planilha da Shopee.
+// O Circuit mostra essa descrição na linha cinza embaixo do endereço ("Sobrado de esquina", "Clinica Riabilitare").
+// Vários pacotes: as descrições diferentes juntas, sem repetir ("Casa A / Casa B").
+function addrForCircuit(s){
+  const base=cleanStreet(s),seen=new Set(),d=[];
+  for(const r of s.items){const c=addrParts(r).comp,k=norm(c);if(k&&!seen.has(k)){seen.add(k);d.push(c)}}
+  return d.length?base+', '+d.join(' / '):base;
+}
 function originals(s){
   const seen=new Set(),v=[];
   for(const r of s.items){const a=String(val(r,'addr')).trim();if(a&&!seen.has(a)){seen.add(a);v.push(a)}}
@@ -884,7 +892,7 @@ function lean(){
   const EXTRA=['Qtd pacotes','Complementos','Notas','Ajuste de GPS',...(needFull?['Endereço completo']:[]),'Endereços originais'];
   const cell=(s,i)=>{
     if(s.gps&&s.gps.coord&&(i===map.lat||i===map.lon))return s.gps.coord[i===map.lat?0:1];
-    if(i===map.addr)return cleanStreet(s);
+    if(i===map.addr)return addrForCircuit(s);
     return merged(s,i);
   };
   // se a planilha já foi otimizada antes, as colunas extras antigas saem e entram as novas (sem repetir)
