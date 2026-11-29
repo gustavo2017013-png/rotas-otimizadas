@@ -2,9 +2,9 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<!-- Segurança: o app só pode usar os próprios arquivos. Nenhuma conexão com outro site é permitida
-     (connect-src 'none' bloqueia qualquer envio de dados; form-action 'none' bloqueia formulários). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<!-- Segurança: o app só pode usar os próprios arquivos. A ÚNICA conexão permitida é a LEITURA da lista compartilhada
+     publicada no Google Planilhas (docs.google.com; o Google entrega o arquivo por googleusercontent.com).
+     Nenhum dado da planilha da rota é enviado; form-action 'none' bloqueia formulários. --><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src https://docs.google.com https://*.googleusercontent.com; font-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rotas Otimizadas</title>
@@ -48,51 +48,46 @@
     </details>
   </div>
 
-  <details class="cfg" id="gps">
-    <summary>Ruas com GPS errado (<span id="gN">0</span>)</summary>
-    <p class="hint">Só vale quando a cidade da linha (coluna City) é a mesma da rua cadastrada. Pode cadastrar o nome inteiro ou só as palavras principais (ex.: Jaime Coelho).</p>
-    <p class="hint"><b>Sem ponto de referência:</b> a planilha sai sem latitude e longitude nessa rua, e o Circuit procura pelo endereço.<br><b>Com ponto de referência:</b> se o GPS da Shopee estiver dentro do raio, fica como veio; se estiver fora, é trocado pelo ponto.</p>
-    <ul class="glist" id="gList"></ul>
-    <div class="gform">
-      <b id="gFormT">Adicionar rua</b>
-      <label class="f">Rua<input type="text" id="gIn" placeholder="Ex.: R. Carlos Comini ou Jaime Coelho" autocomplete="off"></label>
-      <label class="f">Cidade<input type="text" id="gCity" placeholder="Ex.: Paiçandu" autocomplete="off"></label>
-      <label class="f">Ponto de referência (opcional, copiado do Google Maps)<input type="text" id="gRef" placeholder="-23.4521, -52.0533" autocomplete="off" inputmode="text"></label>
-      <label class="f">Raio em metros<input type="number" id="gRaio" min="10" step="50" value="500" inputmode="numeric"></label>
-      <div class="frow"><button class="pri" id="gSave">Adicionar</button><button id="gCancel" hidden>Cancelar</button></div>
-    </div>
-    <div class="msg" id="gMsg" role="status"></div>
-    <button class="lnk" id="gReset">Recolocar as ruas da lista inicial</button>
-  </details>
-
-  <details class="cfg" id="fix">
-    <summary>Endereços corrigidos (<span id="fN">0</span>)</summary>
-    <p class="hint">Para um endereço exato que a Shopee erra: a planilha sai sempre com as coordenadas que você cadastrar aqui. No Google Maps, toque e segure no lugar certo e copie os números que aparecem.</p>
-    <ul class="glist" id="fList"></ul>
-    <div class="gform">
-      <b id="fFormT">Adicionar endereço</b>
-      <label class="f">Rua<input type="text" id="fRua" placeholder="Ex.: R. Darcy Zirondi" autocomplete="off"></label>
-      <label class="f">Número<input type="text" id="fNum" placeholder="Ex.: 270" autocomplete="off" inputmode="numeric"></label>
-      <label class="f">Cidade<input type="text" id="fCity" placeholder="Ex.: Paiçandu" autocomplete="off"></label>
-      <label class="f">Coordenadas (copiadas do Google Maps)<input type="text" id="fCoord" placeholder="-23.4521, -52.0533" autocomplete="off"></label>
-      <div class="frow"><button class="pri" id="fSave">Adicionar</button><button id="fCancel" hidden>Cancelar</button></div>
-    </div>
-    <div class="msg" id="fMsg" role="status"></div>
-  </details>
-
-  <details class="cfg" id="share">
-    <summary>Passar as listas para colegas</summary>
-    <p class="hint">Gera um arquivo com as duas listas (ruas com GPS errado e endereços corrigidos). O colega da mesma cidade toca em “Importar listas” e escolhe o arquivo: as listas são somadas às dele, e o que for igual é atualizado.</p>
+  <details class="cfg" id="shared">
+    <summary>Lista compartilhada (<span id="shN">0</span>)</summary>
+    <p class="hint">Endereços com o GPS certo, mantidos numa planilha do Google. O app baixa a lista sozinho ao abrir e quando você escolhe uma planilha da rota (se tiver internet). Sem internet, usa a última cópia.</p>
+    <p class="file" id="shInfo"></p>
+    <div class="msg" id="shMsg" role="status"></div>
+    <details class="sub2" id="shWarnD" hidden><summary id="shWarnS"></summary><ul class="wlist" id="shWarn"></ul></details>
+    <details class="sub2"><summary>Ver os endereços</summary><ul class="glist" id="shList"></ul></details>
     <div class="col">
-      <button id="xShare">Compartilhar listas</button>
-      <button id="xOut">Baixar arquivo das listas</button>
-      <label class="btn" for="xIn">Importar listas<input type="file" id="xIn" accept=".json,application/json"></label>
+      <button id="shNow">Atualizar agora</button>
+      <a class="btn" id="shOpen" target="_blank" rel="noopener noreferrer" hidden>Abrir planilha compartilhada</a>
     </div>
-    <div class="msg" id="xMsg" role="status"></div>
+  </details>
+
+  <details class="cfg" id="mylist">
+    <summary>Minha lista (<span id="myN">0</span>)</summary>
+    <p class="hint">Endereços que você corrigiu. Valem só neste celular e têm prioridade sobre a lista compartilhada. No Google Maps, toque e segure no lugar certo e copie os números que aparecem.</p>
+    <ul class="glist" id="myList"></ul>
+    <div class="gform">
+      <b id="myFormT">Adicionar endereço</b>
+      <label class="f">Rua<input type="text" id="myRua" placeholder="Ex.: Rua São Vicente" autocomplete="off"></label>
+      <label class="f">Número<input type="text" id="myNum" placeholder="Ex.: 471" autocomplete="off" inputmode="numeric"></label>
+      <label class="f">Cidade<input type="text" id="myCity" placeholder="Ex.: Paiçandu" autocomplete="off"></label>
+      <label class="f">Coordenadas (copiadas do Google Maps)<input type="text" id="myCoord" placeholder="-23.4521, -52.0533" autocomplete="off"></label>
+      <label class="f">Observação (opcional)<input type="text" id="myObs" placeholder="Ex.: casa de esquina, portão preto" autocomplete="off"></label>
+      <div class="frow"><button class="pri" id="mySave">Adicionar</button><button id="myCancel" hidden>Cancelar</button></div>
+    </div>
+    <div class="msg" id="myMsg" role="status"></div>
+    <div class="col"><button id="myCopy">Copiar para enviar</button></div>
+  </details>
+
+  <details class="cfg" id="conf">
+    <summary>Configurações</summary>
+    <label class="f">Link da lista compartilhada publicada (CSV)<input type="url" id="cfCsv" placeholder="https://docs.google.com/spreadsheets/d/e/.../pub?output=csv" autocomplete="off"></label>
+    <label class="f">Link de edição da planilha (para o botão “Abrir planilha compartilhada”)<input type="url" id="cfEdit" placeholder="https://docs.google.com/spreadsheets/d/.../edit" autocomplete="off"></label>
+    <div class="frow"><button class="pri" id="cfSave">Salvar</button><button id="cfReset">Usar os links do app</button></div>
+    <div class="msg" id="cfMsg" role="status"></div>
   </details>
 
   <p class="note">Sua planilha é processada só no seu celular. Nenhum dado é enviado.</p>
-  <p class="ver">Versão 7 · 27/11/2026</p>
+  <p class="ver">Versão 9 · 29/11/2026</p>
 </div>
 
 <script src="app.js"></script>
