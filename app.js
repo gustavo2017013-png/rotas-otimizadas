@@ -262,7 +262,8 @@ function group(){
   const par=rows.map((_,i)=>i);
   const find=i=>{while(par[i]!==i){par[i]=par[par[i]];i=par[i]}return i};
   const union=(i,j)=>{const a=find(i),b=find(j);if(a!==b)par[Math.max(a,b)]=Math.min(a,b)};
-  const info=rows.map(r=>{const t=streetTokens(streetOf(r)),n=houseNum(r);return {t,n,g:coord(r),k:(n?[...t].sort().join(' '):norm(addrOf(r)).replace(STREET_TYPES,' ').replace(/\s+/g,' ').trim())}});
+  // sem número: mesma rua + mesmo texto no lugar do número ("sem n, Rcc solução ambiental" = "s/n, RCC Solucao Ambiental")
+  const info=rows.map(r=>{const t=streetTokens(streetOf(r)),n=houseNum(r);return {t,n,g:coord(r),k:(n?[...t].sort().join(' '):[...t].sort().join(' ')+'|'+refTokens(rowRefText(r)).join(' '))}});
   const buckets={};
   rows.forEach((r,i)=>{if(!info[i].k&&!info[i].t.length)return;const b=cityOf(r)+'#'+info[i].n;(buckets[b]=buckets[b]||[]).push(i)});
   for(const b in buckets){const ids=buckets[b];for(let p=0;p<ids.length;p++)for(let q=p+1;q<ids.length;q++)if(sameStop(info[ids[p]],info[ids[q]]))union(ids[p],ids[q])}
@@ -333,12 +334,14 @@ function addrParts(r){
     if(m){street=m[1].trim();num=m[2];rest=[(m[3]?m[3].toUpperCase():''),...a.slice(m[0].length).split(',')]}
   }
   const parsed=!!num;
+  // sem número ("avenida ivai, sem n, Rcc solução ambiental"): o que vem depois da rua é a descrição
+  if(!parsed)rest=parts.slice(1);
   const n=val(r,'num');if(n&&!num)num=(norm(n).match(/\d+/)||[n])[0];
   if(!street)street=parts[0].trim();
   street=stripBairro(street,r);
   const bairro=norm(val(r,'bairro'));
   // bairro não é descrição ("Jd Pioneiro"); nome de condomínio/residencial continua nas Notas
-  rest=rest.map(x=>x.replace(/^[\s\-–:;.\/]+|[\s\-–:;.\/]+$/g,'').trim()).filter(x=>x&&!isPlace(x)&&!/^(jd|jardim|vila|vl|parque|pq|bairro|zona|distrito)\b/.test(norm(x))&&norm(x)!==bairro);
+  rest=rest.map(x=>x.replace(/^[\s\-–:;.\/]+|[\s\-–:;.\/]+$/g,'').trim()).filter(x=>x&&!isSN(x)&&!isPlace(x)&&!/^(jd|jardim|vila|vl|parque|pq|bairro|zona|distrito)\b/.test(norm(x))&&norm(x)!==bairro);
   // "335 A, Casa A": a letra sozinha some quando o complemento já diz "Casa A"
   if(rest.length>1&&/^[a-z]$/i.test(rest[0])&&rest.slice(1).some(x=>new RegExp('\\bcasa\\s*'+rest[0]+'\\b','i').test(norm(x))))rest.shift();
   const c=val(r,'comp');if(c&&!isNA(norm(c))&&!rest.some(x=>norm(x)===norm(c)))rest.push(c);
@@ -363,8 +366,8 @@ function cleanStreet(s){
 function notes(s){
   const list=s.items.map(r=>{
     const p=addrParts(r);
-    if(p.parsed||p.num)return p.comp;
-    return String(addrOf(r)).split(',').map(x=>x.trim()).filter(x=>x&&!isNA(norm(x))).join(', ');
+    if(p.parsed||p.num||p.comp||String(addrOf(r)).includes(','))return p.comp;
+    return String(addrOf(r)).split(',').map(x=>x.trim()).filter(x=>x&&!isNA(norm(x))).join(', '); // não deu para separar: texto inteiro
   });
   if(s.items.length===1)return list[0];
   const order=[],count={},disp={};let none=0;
@@ -447,17 +450,35 @@ const isSN=n=>/^(s ?n( o)?|sem n(umero|o)?|sem numero)?$/.test(norm(n));
 function checkAddr(x){
   if(!x||typeof x!=='object')return {err:'linha vazia'};
   const rua=clip(x.rua),cidade=clip(x.cidade,60),obs=clip(x.obs,200);
-  let numero=clip(x.numero,20);
+  // Número: algarismos (270, 335A), vazio/"S/N", ou o TEXTO que vem no lugar do número ("Rcc solução ambiental")
+  let numero=clip(x.numero,60);
   if(isSN(numero))numero=''; // número vazio ou "S/N": vale (ex.: "Correios, S/N")
   if(!streetTokens(rua).length)return {err:'falta o nome da rua'};
-  if(numero&&!/^\d{1,6}\s*[a-z]?$/i.test(numero))return {err:`o número “${numero}” não é um número de casa (ex.: 270, 335A ou S/N)`};
+  if(numero&&!isHouseNum(numero)&&!/\p{L}{2,}/u.test(numero))return {err:`o número “${numero}” não é um número de casa (ex.: 270, 335A, S/N ou o nome que vem no lugar do número)`};
   if(!norm(cidade))return {err:'falta a cidade'};
   const cTxt=Array.isArray(x.coord)?x.coord:String(x.coord??'').trim();
   if(!String(cTxt).trim())return {err:'faltam as coordenadas'};
   const c=parseCoord(cTxt);
   if(!c)return {err:'as coordenadas estão num formato que não entendi (cole como o Google Maps mostra: -23.4521, -52.0533)'};
   if(!inPR(c))return {err:inPR([c[1],c[0]])?'as coordenadas estão invertidas (primeiro vem a latitude, ex.: -23.45; depois a longitude, ex.: -52.05)':'as coordenadas ficam fora do Paraná'};
-  return {e:{rua,numero:numero.replace(/\s+/g,'').toUpperCase(),cidade,coord:c,obs}};
+  return {e:{rua,numero:isHouseNum(numero)?numero.replace(/\s+/g,'').toUpperCase():numero,cidade,coord:c,obs}};
+}
+// número de casa de verdade (só algarismos, com ou sem letra)
+const isHouseNum=n=>/^\d{1,6}\s*[a-z]?$/i.test(String(n).trim());
+// cadastro com TEXTO no lugar do número ("Rcc solução ambiental")
+const isRefNum=n=>!!String(n||'').trim()&&!isHouseNum(n)&&!isSN(n);
+const refTokens=s=>norm(s).split(' ').filter(t=>t&&!LINK.has(t));
+// a descrição de uma linha SEM número bate com o texto cadastrado no lugar do número?
+// Todas as palavras do cadastro aparecem na linha (com erro de digitação de sempre), ou a linha tem 2+ palavras e todas estão no cadastro.
+function refMatch(entryRef,rowText){
+  const a=refTokens(entryRef),b=refTokens(rowText);if(!a.length||!b.length)return false;
+  const inside=(s,l)=>{const used=new Set();return s.every(t=>{const j=l.findIndex((u,k)=>!used.has(k)&&wordCost(t,u)>=0);if(j<0)return false;used.add(j);return true})};
+  return inside(a,b)||(b.length>=2&&inside(b,a));
+}
+// texto que veio no lugar do número numa linha sem número: "avenida ivai, sem n, Rcc solução ambiental" → "Rcc solução ambiental"
+function rowRefText(r){
+  const isPlace=placeTest(r);
+  return String(addrOf(r)).split(',').slice(1).map(x=>x.replace(/^[\s\-–:;.\/]+|[\s\-–:;.\/]+$/g,'').trim()).filter(x=>x&&!isSN(x)&&!isPlace(x)).join(', ');
 }
 
 // ----- reconhecer a mesma rua -----
@@ -649,7 +670,7 @@ function buildIndex(list){
 }
 const GPS_LABEL={fix:'endereço corrigido',viz:'endereço vizinho'};
 function expectedPoint(entries,n){
-  const nums=entries.map(e=>({e,n:numInt(e.numero)})).filter(x=>!isNaN(x.n)); // cadastros sem número nunca entram aqui
+  const nums=entries.filter(e=>isHouseNum(e.numero)).map(e=>({e,n:numInt(e.numero)})); // cadastros sem número ou com texto nunca entram aqui
   const eq=nums.find(x=>x.n===n);if(eq)return eq.e.coord;
   let lo=null,hi=null;
   for(const x of nums){if(x.n<n&&(!lo||x.n>lo.n))lo=x;if(x.n>n&&(!hi||x.n<hi.n))hi=x}
@@ -672,8 +693,10 @@ function computeGps(){
       const entries=streets.filter(st=>sameStreet(t,st.t,city.common,'fix')).flatMap(st=>st.entries); // tolerância do endereço exato
       if(!entries.length)continue;
       if(!nk){
-        // linha SEM número: só vale cadastro sem número (ex.: "Correios, S/N")
-        const ex=entries.find(e=>!numKey(e.numero));
+        // linha SEM número: primeiro o cadastro com o mesmo texto no lugar do número ("Rcc solução ambiental");
+        // depois o cadastro S/N da rua (ex.: "Correios, S/N")
+        const ref=rowRefText(r);
+        const ex=(ref&&entries.find(e=>isRefNum(e.numero)&&refMatch(e.numero,ref)))||entries.find(e=>!numKey(e.numero));
         if(ex){s.gps={tipo:'fix',coord:ex.coord,src:ex.src};tot.fix++;break}
         continue;
       }
