@@ -703,14 +703,10 @@ function computeGps(){
       // a) endereço exato (cadastro com o mesmo número)
       const ex=entries.find(e=>numKey(e.numero)&&numKey(e.numero)===nk);
       if(ex){s.gps={tipo:'fix',coord:ex.coord,src:ex.src};tot.fix++;break}
-      // b) endereço vizinho (só cadastros com número; tolerância menor: no máximo 1 letra)
-      const n=numInt(nk);if(isNaN(n))continue;
-      const vizEntries=streets.filter(st=>sameStreet(t,st.t,city.common,'viz')).flatMap(st=>st.entries);
-      const exp=vizEntries.length?expectedPoint(vizEntries,n):null;if(!exp)continue;
-      if(shopee&&dist(shopee,exp)<=VIZ_RAIO)break; // GPS da Shopee perto do esperado: mantém
-      s.gps={tipo:'viz',coord:exp.map(v=>+v.toFixed(7))};tot.viz++;break;
+      // (regra do "endereço vizinho" DESLIGADA a pedido: em ruas com numeração fora de ordem, como a Av. Ivaí,
+      //  ela trocava o GPS certo da Shopee pelo ponto de um número vizinho. Só o endereço EXATO é corrigido.)
     }
-    // c) nada cadastrado: GPS da Shopee sem mexer
+    // b) nada cadastrado para esse endereço exato: GPS da Shopee sem mexer
   }
   return tot;
 }
