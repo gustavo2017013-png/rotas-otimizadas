@@ -30,6 +30,7 @@ button.lnk{background:none;border:0;color:var(--mut);text-decoration:underline;f
 .sum div{background:var(--card);border-radius:14px;padding:12px}
 .sum b{display:block;font-size:clamp(30px,9vw,40px);line-height:1.1;font-weight:800}
 .sum span{color:var(--mut);font-size:14px}
+#rtOut .sum{grid-template-columns:repeat(2,minmax(0,1fr))}
 .file{color:var(--mut);font-size:14px;margin:6px 0 0;overflow-wrap:anywhere}
 details.cfg{margin:18px 0 0;border:1px solid var(--line);border-radius:14px;padding:10px 14px}
 details.cfg summary{cursor:pointer;font-weight:600;min-height:32px;color:var(--mut)}
