@@ -101,18 +101,15 @@
       <input type="file" id="rtFile" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv">
     </label>
     <label class="ck"><input type="checkbox" id="rtFromHere"> Sair da minha localização agora (em vez da partida das Configurações)</label>
-    <label class="f">Preferência
-      <input type="range" id="rtSlider" min="0" max="100" step="5" value="50" aria-label="De menos retornos até menos quilômetros">
-      <span class="range"><span>Menos retornos</span><span>Menos quilômetros</span></span>
-    </label>
-    <p class="hint">Escolha a planilha de novo depois de mexer na preferência.</p>
     <div class="msg" id="rtMsg" role="status"></div>
     <div id="rtOut" hidden>
       <div class="sum">
         <div><b id="rtStops">0</b><span>paradas</span></div>
         <div><b id="rtKm">0</b><span>km estimados</span></div>
-        <div><b id="rtRet">0</b><span>retornos</span></div>
+        <div><b id="rtRet">0</b><span>retornos usados</span></div>
+        <div><b id="rtFora">0</b><span>próximas fora de sequência</span></div>
       </div>
+      <p class="file" id="rtForaList"></p>
       <p class="file" id="rtInfo"></p>
       <div class="col">
         <button class="pri" id="rtDl">Baixar rota organizada</button>
@@ -155,7 +152,7 @@
   </details>
 
   <p class="note">Sua planilha da rota é processada só no seu celular. Nenhum dado dela é enviado.</p>
-  <p class="ver">Versão 17 · 11/12/2026</p>
+  <p class="ver">Versão 18 · 11/12/2026</p>
 </div>
 
 <script src="app.js"></script>
