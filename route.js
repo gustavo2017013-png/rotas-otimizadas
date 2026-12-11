@@ -167,7 +167,7 @@ function streetMiddle(B,tok){
 // ---------- ordem: configuração fixa ----------
 // meia-volta só quando o caminho sem ela for mais de 500 m mais longo (ou rua sem saída);
 // passar por um trecho de rua com paradas de outro bloco, sem entregar, também "custa" (deixar parada para trás / voltar na mesma rua).
-let P_RET=500,PASSA=250,MESMA_RUA=300,W_FORA=250,W_VOLTA=250;const PERTO=60,MAX_BLOCO=12;let NEAR_PAIRS=[];
+let P_RET=500,PASSA=250,MESMA_RUA=300,W_FORA=250,W_VOLTA=250;const PERTO=60,MAX_BLOCO=12;let NEAR_PAIRS=[],W_NEAR=250;
 // mesmo custo que costTo, mas também devolve o arco por onde chegou (para saber por quais ruas passou)
 function costTo2(B,g,a0,t0,b,t){
   if(b===a0&&t>=t0){const m=(t-t0)*B.len[b>>1];return [m,m,0,-1]}
@@ -229,16 +229,16 @@ function evalBlocks(ord,V,S0,C,O,want){
   }
   let end=prev[0];for(const q of prev)if(q.c<end.c)end=q;
   // blocos com paradas vizinhas (até 60 m) devem ficar um logo depois do outro
-  let pen=0;if(NEAR_PAIRS.length){const pos=new Int32Array(V.length);ord.forEach((b,i)=>pos[b]=i);for(const [a,b,w] of NEAR_PAIRS)if(Math.abs(pos[a]-pos[b])>1)pen+=w*W_FORA}
+  let pen=0;if(NEAR_PAIRS.length){const pos=new Int32Array(V.length);ord.forEach((b,i)=>pos[b]=i);for(const [a,b,w] of NEAR_PAIRS)if(Math.abs(pos[a]-pos[b])>1)pen+=w*W_NEAR}
   if(!want)return end.c+pen;
   const ch=[];for(let q=end;q;q=q.p)ch.unshift(q.v);return {cost:end.c+pen,vars:ch};
 }
-// melhora a ordem: move pedaços de 1 a 3 blocos (Or-opt) e inverte pedaços (2-opt) até não melhorar mais
+// melhora a ordem: move pedaços de 1 a 10 blocos (Or-opt) e inverte pedaços (2-opt) até não melhorar mais
 function localSearch(ord,V,S0,C,O,deadline){
   let best=evalBlocks(ord,V,S0,C,O),n=ord.length,changed=true;
   while(changed&&performance.now()<deadline){
     changed=false;
-    for(let len=1;len<=3;len++)for(let i=0;i+len<=n;i++){
+    for(let len=1;len<=Math.min(10,n-1);len++)for(let i=0;i+len<=n;i++){
       const blk=ord.slice(i,i+len),rest=ord.slice(0,i).concat(ord.slice(i+len));
       for(let j=0;j<=rest.length;j++){if(j===i)continue;const cand=rest.slice(0,j).concat(blk,rest.slice(j));const c=evalBlocks(cand,V,S0,C,O);if(c<best-1e-6){ord=cand;best=c;changed=true;break}}
       if(performance.now()>deadline)return {ord,cost:best};
@@ -261,20 +261,28 @@ function greedyBlocks(V,S0,C,O,rnd){
   }
   return ord;
 }
-async function solveBlocks(V,S0,C,O,progress){
-  const T0=performance.now(),LIMIT=15000;
+// ordem que varre o mapa por regiões (curva de Hilbert pelo centro de cada bloco): boa ordem de partida
+function hilbertOrder(cent){
+  let la0=Infinity,la1=-Infinity,lo0=Infinity,lo1=-Infinity;cent.forEach(([a,b])=>{la0=Math.min(la0,a);la1=Math.max(la1,a);lo0=Math.min(lo0,b);lo1=Math.max(lo1,b)});
+  const N=256,sp=Math.max(la1-la0,lo1-lo0)||1;
+  const h=(x,y)=>{let d=0;for(let s=N/2;s>0;s>>=1){const rx=(x&s)>0?1:0,ry=(y&s)>0?1:0;d+=s*s*((3*rx)^ry);if(ry===0){if(rx===1){x=s-1-x;y=s-1-y}[x,y]=[y,x]}}return d};
+  return cent.map(([a,b],i)=>[h(Math.min(N-1,Math.floor((b-lo0)/sp*N)),Math.min(N-1,Math.floor((a-la0)/sp*N))),i]).sort((p,q)=>p[0]-q[0]).map(x=>x[1]);
+}
+async function solveBlocks(V,S0,C,O,progress,cent){
+  // Para por NÚMERO de tentativas (não por tempo): o resultado é o mesmo em qualquer celular, só demora mais num aparelho lento.
+  const T0=performance.now(),SEGURO=120000,TENT=6,SACUDIDAS=60,TOTAL=1+2+TENT+SACUDIDAS;let feitos=0;
   let best=null;
-  const tryOrd=(ord,ms)=>{const r=localSearch(ord,V,S0,C,O,Math.min(performance.now()+ms,T0+LIMIT));if(!best||r.cost<best.cost-1e-6)best=r};
-  tryOrd(greedyBlocks(V,S0,C,O,null),6000);
+  const step=async()=>{feitos++;progress(`Melhorando a ordem… ${Math.min(99,Math.round(feitos/TOTAL*100))}%`);await new Promise(r=>setTimeout(r,25))};
+  const tryOrd=ord=>{const r=localSearch(ord,V,S0,C,O,T0+SEGURO);if(!best||r.cost<best.cost-1e-6)best=r};
+  tryOrd(greedyBlocks(V,S0,C,O,null));await step();
+  if(cent){const h=hilbertOrder(cent);tryOrd(h);await step();tryOrd(h.slice().reverse());await step()}
   // outras tentativas, começando de ordens diferentes
   const R=rng(17);
-  for(let k=0;k<6&&performance.now()-T0<LIMIT;k++){progress(`Melhorando a ordem… tentativa ${k+2} de 7`);await new Promise(r=>setTimeout(r,25));tryOrd(greedyBlocks(V,S0,C,O,R),2500)}
-  // pequenas "sacudidas" na melhor ordem (troca de pedaços) e melhora de novo
-  for(let k=0;k<12&&performance.now()-T0<LIMIT&&best.ord.length>=8;k++){
+  for(let k=0;k<TENT;k++){tryOrd(greedyBlocks(V,S0,C,O,R));await step()}
+  // "sacudidas" na melhor ordem (troca de pedaços de lugar) e melhora de novo
+  for(let k=0;k<SACUDIDAS&&best.ord.length>=8&&performance.now()-T0<SEGURO;k++){
     const n=best.ord.length,p=[1+Math.floor(R()*(n-3))];p.push(p[0]+1+Math.floor(R()*(n-p[0]-2)));p.push(p[1]+1+Math.floor(R()*(n-p[1]-1)));
-    const o=best.ord,cand=o.slice(0,p[0]).concat(o.slice(p[1],p[2]),o.slice(p[0],p[1]),o.slice(p[2]));
-    if(k%4===0){progress('Conferindo a ordem…');await new Promise(r=>setTimeout(r,25))}
-    tryOrd(cand,1500);
+    const o=best.ord;tryOrd(o.slice(0,p[0]).concat(o.slice(p[1],p[2]),o.slice(p[0],p[1]),o.slice(p[2])));await step();
   }
   return best;
 }
@@ -414,7 +422,8 @@ async function organizar(aoa,name){
   {const m=new Map();for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){const a=blockOf[i],b=blockOf[j];if(a===b||inMap[i].aprox||inMap[j].aprox)continue;
     if(m2(inMap[i].c[0],inMap[i].c[1],inMap[j].c[0],inMap[j].c[1])<=PERTO){const k=Math.min(a,b)+':'+Math.max(a,b);m.set(k,(m.get(k)||0)+1)}}
    NEAR_PAIRS=[...m].map(([k,w])=>{const [a,b]=k.split(':').map(Number);return [a,b,w]})}
-  const sol=await solveBlocks(V,S0,C,O,rtSay);
+  const cent=blocks.map(ks=>{let a=0,b=0;ks.forEach(k=>{a+=inMap[k].c[0];b+=inMap[k].c[1]});return [a/ks.length,b/ks.length]});
+  const sol=await solveBlocks(V,S0,C,O,rtSay,cent);
   const ev=evalBlocks(sol.ord,V,S0,C,O,true);
   const order=[],choice=[];ev.vars.forEach(v=>{order.push(...v.seq);choice.push(...v.ch)});
   const statsCh=ch=>{let m=S0m[ch[0]],u=S0u[ch[0]];for(let k=1;k<ch.length;k++){m+=Mm[ch[k-1]*O+ch[k]];u+=Um[ch[k-1]*O+ch[k]]}return {km:m/1000,ret:u,ok:isFinite(m)}};
@@ -523,5 +532,5 @@ function drawMap(B,e){
   seSay('');
 }
 drawSent();
-window.__rota={loadMap,resolveTrecho,organizar,sentidos:()=>sentidos,search,costTo,cfg:(o)=>{({P_RET=P_RET,PASSA=PASSA,MESMA_RUA=MESMA_RUA,W_FORA=W_FORA,W_VOLTA=W_VOLTA}=o)}}; // para testes
+window.__rota={loadMap,resolveTrecho,organizar,sentidos:()=>sentidos,search,costTo,cfg:(o)=>{({P_RET=P_RET,PASSA=PASSA,MESMA_RUA=MESMA_RUA,W_FORA=W_FORA,W_VOLTA=W_VOLTA,W_NEAR=W_NEAR}=o)}}; // para testes
 })();
