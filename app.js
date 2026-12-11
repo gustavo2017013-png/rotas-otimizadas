@@ -725,6 +725,7 @@ function drawLists(){
   // administrador: UMA lista só (os meus + os de todos), cada um com etiqueta; os colegas continuam só com "Meus endereços corrigidos"
   const admin=isAdmin();
   $('admin').hidden=!admin;$('mylist').hidden=admin;
+  {const rt=$('rota');if(rt)rt.hidden=!admin} // "Organizar rota": só no app do administrador, por enquanto
   if(!admin)return;
   adCache=adminItems();
   const loc=adCache.filter(x=>!x.todos).length;
@@ -943,4 +944,6 @@ try{const t=new File([''],'a.xlsx',{type:'application/vnd.openxmlformats-officed
 
 // app instalável: guarda tudo no celular para abrir sem internet (só quando aberto pelo link, não como arquivo)
 if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+// peças usadas pelo "Organizar rota" (route.js)
+window.RO={readXlsx,readCsv,writeXlsx,norm,esc,streetTokens,nameMatch,isAdmin,lsGet,lsSet,dist};
 }

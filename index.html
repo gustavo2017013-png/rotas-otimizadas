@@ -20,6 +20,7 @@
 <body>
 <div class="wrap">
   <h1>Rotas otimizadas</h1>
+  <h2 class="part">1. Corrigir planilha</h2>
   <p class="sub">Escolha a planilha da rota e baixe ela com uma linha por parada, com os pacotes do mesmo endereço juntos.</p>
 
   <label class="drop" id="drop" for="file">
@@ -91,6 +92,52 @@
     </div>
   </details>
 
+  <section id="rota" hidden>
+    <h2 class="part">2. Organizar rota</h2>
+    <p class="sub">Escolha a planilha <b>otimizada</b> (a que o app gerou na parte 1). O app monta a ordem das paradas pelas ruas, respeitando a mão de cada rua e evitando retornos. Funciona sem internet.</p>
+    <label class="drop" for="rtFile">
+      <b>Escolher planilha otimizada</b>
+      <span>o arquivo que termina em “-otimizada.xlsx”</span>
+      <input type="file" id="rtFile" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv">
+    </label>
+    <label class="ck"><input type="checkbox" id="rtFromHere"> Sair da minha localização agora (em vez da partida das Configurações)</label>
+    <label class="f">Preferência
+      <input type="range" id="rtSlider" min="0" max="100" step="5" value="50" aria-label="De menos retornos até menos quilômetros">
+      <span class="range"><span>Menos retornos</span><span>Menos quilômetros</span></span>
+    </label>
+    <p class="hint">Escolha a planilha de novo depois de mexer na preferência.</p>
+    <div class="msg" id="rtMsg" role="status"></div>
+    <div id="rtOut" hidden>
+      <div class="sum">
+        <div><b id="rtStops">0</b><span>paradas</span></div>
+        <div><b id="rtKm">0</b><span>km estimados</span></div>
+        <div><b id="rtRet">0</b><span>retornos</span></div>
+      </div>
+      <p class="file" id="rtInfo"></p>
+      <div class="col">
+        <button class="pri" id="rtDl">Baixar rota organizada</button>
+        <button id="rtSh">Compartilhar</button>
+      </div>
+    </div>
+    <details class="cfg" id="sentidos">
+      <summary>Trechos com sentido preferido (<span id="seN">0</span>)</summary>
+      <p class="hint">Trechos de mão dupla em que você só quer andar num sentido. A rota nunca passa por eles no sentido contrário.</p>
+      <ul class="glist" id="seList"></ul>
+      <div id="seMap" class="smap"></div>
+      <div class="gform">
+        <b>Adicionar trecho</b>
+        <label class="f">Rua<input type="text" id="seRua" placeholder="Ex.: Avenida Vereador Sílvio Alves" autocomplete="off"></label>
+        <label class="f">Começa na rua que cruza<input type="text" id="seDe" placeholder="Ex.: Rua Marechal Castelo Branco" autocomplete="off"></label>
+        <label class="f">Termina na rua que cruza<input type="text" id="seAte" placeholder="Ex.: Avenida Ivaí" autocomplete="off"></label>
+        <p class="hint">A rota só anda nesse trecho no sentido de “começa” para “termina”.</p>
+        <div class="frow"><button class="pri" id="seAdd">Adicionar</button></div>
+      </div>
+      <div class="msg" id="seMsg" role="status"></div>
+      <button class="lnk" id="seReset">Recolocar o trecho da Sílvio Alves</button>
+    </details>
+    <p class="hint">Mapa das ruas: © colaboradores do OpenStreetMap (openstreetmap.org/copyright).</p>
+  </section>
+
   <details class="cfg" id="conf">
     <summary>Configurações</summary>
     <label class="f">Chave de administrador<input type="password" id="cfKey" autocomplete="off" spellcheck="false"></label>
@@ -99,14 +146,19 @@
     <div id="cfAdminBox" hidden>
       <label class="f">Link da lista publicada (CSV), só se precisar trocar<input type="url" id="cfCsv" placeholder="https://docs.google.com/spreadsheets/d/e/.../pub?output=csv" autocomplete="off"></label>
       <div class="frow"><button id="cfCsvSave">Salvar link</button></div>
+      <label class="f">Ponto de partida da rota (coordenadas da sua casa, copiadas do Google Maps)<input type="text" id="ptCoord" placeholder="-23.4521, -52.0533" autocomplete="off"></label>
+      <p class="hint">Fica salvo só neste celular. Nunca vai para a internet nem para o código do app.</p>
+      <div class="frow"><button id="ptSave">Salvar partida</button><button id="ptHere">Usar minha localização</button></div>
+      <div class="msg" id="ptMsg" role="status"></div>
     </div>
     <div class="msg" id="cfMsg" role="status"></div>
   </details>
 
   <p class="note">Sua planilha da rota é processada só no seu celular. Nenhum dado dela é enviado.</p>
-  <p class="ver">Versão 16 · 01/12/2026</p>
+  <p class="ver">Versão 17 · 11/12/2026</p>
 </div>
 
 <script src="app.js"></script>
+<script src="route.js"></script>
 </body>
 </html>

@@ -59,3 +59,8 @@ label.f input{width:100%;font:16px system-ui,sans-serif;min-height:48px;padding:
 button.danger{background:#b42318;border-color:#b42318;color:#fff}
 label.ck{display:flex;gap:8px;align-items:center;min-height:44px;font-size:15px}label.ck input{width:22px;height:22px;accent-color:var(--acc)}
 .lbtn{flex-wrap:wrap;justify-content:flex-end}
+h2.part{font-size:20px;margin:26px 0 4px;font-weight:800}
+#rota{margin-top:10px;padding-top:6px;border-top:2px solid var(--line)}
+input[type=range]{width:100%;accent-color:var(--acc);min-height:36px}
+.range{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}
+.smap svg{width:100%;height:auto;background:var(--card);border-radius:12px;margin-top:8px;color:var(--ink)}
