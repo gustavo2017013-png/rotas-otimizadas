@@ -1,7 +1,7 @@
 // Rotas Otimizadas — funciona sem internet depois de instalado.
 // Só guarda e entrega os arquivos do próprio app. Nunca envia nada e não acessa nenhum outro site.
 // Ao mudar qualquer arquivo do app, aumente o número da versão abaixo.
-const VERSION = 'rotas-v23';
+const VERSION = 'rotas-v24';
 const SHELL = [
   './',
   './index.html',

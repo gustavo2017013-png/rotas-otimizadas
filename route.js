@@ -336,14 +336,23 @@ function improve(order,optsOf,S0,C,O,ms){
   return order;
 }
 
-// ---------- planilha otimizada → paradas ----------
+// ---------- planilha → paradas ----------
+// o arquivo é reconhecido pelo CONTEÚDO, não pelo nome:
+//  - corrigida pelo app (colunas "Qtd pacotes" e "Notas") → organiza direto
+//  - original da Shopee → faz a mesma correção da parte 1 e depois organiza
+//  - sem colunas de endereço e sequência → aviso
+const NAO_ROTA='Essa planilha não parece ser de uma rota da Shopee.';
+function ehCorrigida(aoa){
+  for(const r of aoa.slice(0,10)){if(!r)continue;const H=r.map(h=>RO.norm(h));if(H.includes('qtd pacotes')&&H.includes('notas'))return true}
+  return false;
+}
 function readStops(aoa){
   aoa=aoa.filter(r=>r&&r.some(c=>String(c??'').trim()!==''));
   if(aoa.length<2)return {err:'A planilha está vazia.'};
   const H=aoa[0].map(h=>RO.norm(h));
   const ix=k=>H.findIndex(h=>h===k);
   const iQ=ix('qtd pacotes'),iLa=ix('latitude'),iLo=ix('longitude'),iAd=H.findIndex(h=>h==='destination address'||h.startsWith('endereco')&&h!=='endereco completo'&&h!=='enderecos originais');
-  if(iQ<0||iLa<0||iLo<0)return {err:'Essa não é a planilha otimizada pelo app. Primeiro use “Corrigir planilha”, lá em cima, e depois escolha aqui o arquivo que termina em “-otimizada.xlsx”.'};
+  if(iQ<0||iLa<0||iLo<0)return {err:NAO_ROTA};
   const iOrd=ix('ordem');
   const stops=aoa.slice(1).map((r,i)=>{
     const la=parseFloat(String(r[iLa]??'').replace(',','.')),lo=parseFloat(String(r[iLo]??'').replace(',','.'));
@@ -572,9 +581,14 @@ $('rtFile').addEventListener('change',async e=>{
   rtSay('Lendo a planilha…');
   try{
     const buf=await f.arrayBuffer(),u=new Uint8Array(buf),isZip=u[0]===0x50&&u[1]===0x4B;
-    const aoa=isZip?await RO.readXlsx(buf):RO.readCsv(new TextDecoder().decode(u));
+    let aoa=isZip?await RO.readXlsx(buf):RO.readCsv(new TextDecoder().decode(u));
+    if(!ehCorrigida(aoa)){
+      rtSay('Corrigindo a planilha da Shopee…');
+      aoa=RO.corrigirAoa(aoa,f.name);
+      if(!aoa){rtSay(NAO_ROTA);return}
+    }
     await organizar(aoa,f.name);
-  }catch(err){rtSay('Não consegui ler esse arquivo. Escolha a planilha “-otimizada.xlsx” que o app gerou.')}
+  }catch(err){rtSay(NAO_ROTA)}
 });
 const rtBlob=()=>RO.writeXlsx(lastOut,lastOut[0].map((h,i)=>i===0?8:/destination address/i.test(h)?44:/notas|complementos/i.test(h)?36:14));
 $('rtDl').addEventListener('click',()=>{

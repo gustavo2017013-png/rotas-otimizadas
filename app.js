@@ -945,5 +945,11 @@ try{const t=new File([''],'a.xlsx',{type:'application/vnd.openxmlformats-officed
 // app instalável: guarda tudo no celular para abrir sem internet (só quando aberto pelo link, não como arquivo)
 if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 // peças usadas pelo "Organizar rota" (route.js)
-window.RO={readXlsx,readCsv,writeXlsx,norm,esc,streetTokens,nameMatch,isAdmin,lsGet,lsSet,dist};
+// planilha original da Shopee → a mesma correção da parte 1 (devolve null se não for planilha de rota)
+function corrigirAoa(aoa,name){
+  load(aoa,name);
+  if(!stops.length){say('');$('out').hidden=true;return null}
+  return lean();
+}
+window.RO={readXlsx,readCsv,writeXlsx,norm,esc,streetTokens,nameMatch,isAdmin,lsGet,lsSet,dist,corrigirAoa};
 }
