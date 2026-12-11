@@ -167,7 +167,7 @@ function streetMiddle(B,tok){
 // ---------- ordem: configuração fixa ----------
 // meia-volta só quando o caminho sem ela for mais de 500 m mais longo (ou rua sem saída);
 // passar por um trecho de rua com paradas de outro bloco, sem entregar, também "custa" (deixar parada para trás / voltar na mesma rua).
-let P_RET=500,PASSA=250,MESMA_RUA=300,W_FORA=250,W_VOLTA=250;const PERTO=60;
+let P_RET=500,PASSA=250,MESMA_RUA=300,W_FORA=250,W_VOLTA=250;const PERTO=60,MAX_BLOCO=12;let NEAR_PAIRS=[];
 // mesmo custo que costTo, mas também devolve o arco por onde chegou (para saber por quais ruas passou)
 function costTo2(B,g,a0,t0,b,t){
   if(b===a0&&t>=t0){const m=(t-t0)*B.len[b>>1];return [m,m,0,-1]}
@@ -201,12 +201,13 @@ function blockVariants(ks,optsOf,C,O,key,near,rua){
     return ord};
   const orders=[];
   const asc=ks.slice().sort((a,b)=>key(a)-key(b));orders.push(asc,asc.slice().reverse());
-  if(ks.length>=4){ // também a ordem "mais perto primeiro" a partir de cada parada
+  if(ks.length>=4&&ks.length<=MAX_BLOCO){ // também a ordem "mais perto primeiro" a partir de cada parada
     for(const s0 of ks){const left=new Set(ks);left.delete(s0);const o=[s0];let cur=s0;
       while(left.size){let bk=null,bc=Infinity;for(const k of left)for(const p of optsOf[cur])for(const q of optsOf[k]){const c=C[p*O+q];if(c<bc){bc=c;bk=k}}if(bk==null)bk=left.values().next().value;left.delete(bk);o.push(bk);cur=bk}
       orders.push(o)}
   }
-  if(ks.length>=3){const n0=orders.length;for(let i=0;i<n0;i++){const p=polish(orders[i]);orders.push(p,p.slice().reverse())}}
+  if(ks.length>=3&&ks.length<=MAX_BLOCO){ // melhora só as 3 melhores ordens
+    const top=orders.map(o=>[seqCost(o),o]).sort((a,b)=>a[0]-b[0]).slice(0,3);for(const [,o] of top){const p=polish(o);orders.push(p,p.slice().reverse())}}
   const vars=new Map();
   for(const ord of orders){const pen=foraIn(ord);
     for(const o0 of optsOf[ord[0]]){
@@ -227,8 +228,10 @@ function evalBlocks(ord,V,S0,C,O,want){
     prev=V[ord[k]].map(w=>{let b=null;for(const q of prev){const c=q.c+C[q.v.ex*O+w.en]+w.ic;if(!b||c<b.c)b={v:w,c,p:q}}return b});
   }
   let end=prev[0];for(const q of prev)if(q.c<end.c)end=q;
-  if(!want)return end.c;
-  const ch=[];for(let q=end;q;q=q.p)ch.unshift(q.v);return {cost:end.c,vars:ch};
+  // blocos com paradas vizinhas (até 60 m) devem ficar um logo depois do outro
+  let pen=0;if(NEAR_PAIRS.length){const pos=new Int32Array(V.length);ord.forEach((b,i)=>pos[b]=i);for(const [a,b,w] of NEAR_PAIRS)if(Math.abs(pos[a]-pos[b])>1)pen+=w*W_FORA}
+  if(!want)return end.c+pen;
+  const ch=[];for(let q=end;q;q=q.p)ch.unshift(q.v);return {cost:end.c+pen,vars:ch};
 }
 // melhora a ordem: move pedaços de 1 a 3 blocos (Or-opt) e inverte pedaços (2-opt) até não melhorar mais
 function localSearch(ord,V,S0,C,O,deadline){
@@ -265,22 +268,26 @@ async function solveBlocks(V,S0,C,O,progress){
   tryOrd(greedyBlocks(V,S0,C,O,null),6000);
   // outras tentativas, começando de ordens diferentes
   const R=rng(17);
-  for(let k=0;k<6&&performance.now()-T0<LIMIT;k++){progress(`Melhorando a ordem… tentativa ${k+2} de 7`);await new Promise(r=>setTimeout(r,0));tryOrd(greedyBlocks(V,S0,C,O,R),2500)}
+  for(let k=0;k<6&&performance.now()-T0<LIMIT;k++){progress(`Melhorando a ordem… tentativa ${k+2} de 7`);await new Promise(r=>setTimeout(r,25));tryOrd(greedyBlocks(V,S0,C,O,R),2500)}
   // pequenas "sacudidas" na melhor ordem (troca de pedaços) e melhora de novo
   for(let k=0;k<12&&performance.now()-T0<LIMIT&&best.ord.length>=8;k++){
     const n=best.ord.length,p=[1+Math.floor(R()*(n-3))];p.push(p[0]+1+Math.floor(R()*(n-p[0]-2)));p.push(p[1]+1+Math.floor(R()*(n-p[1]-1)));
     const o=best.ord,cand=o.slice(0,p[0]).concat(o.slice(p[1],p[2]),o.slice(p[0],p[1]),o.slice(p[2]));
-    if(k%4===0){progress('Conferindo a ordem…');await new Promise(r=>setTimeout(r,0))}
+    if(k%4===0){progress('Conferindo a ordem…');await new Promise(r=>setTimeout(r,25))}
     tryOrd(cand,1500);
   }
   return best;
 }
 // conferência: pares de paradas a até 60 m uma da outra cuja posição na ordem difere em mais de 3
+// E em que a rota saiu para longe (alguma parada no meio a mais de 150 m das duas) e voltou depois.
+// (Num trecho com muitas entregas juntas, numa passada só, é normal vizinhas ficarem a 4+ posições.)
 function foraDeSequencia(seq){
   const out=[];
   for(let i=0;i<seq.length;i++)for(let j=i+4;j<seq.length;j++){
     const a=seq[i],b=seq[j];if(a.aprox||b.aprox)continue;
-    const d=m2(a.c[0],a.c[1],b.c[0],b.c[1]);if(d<=PERTO)out.push({i:i+1,j:j+1,d:Math.round(d)});
+    const d=m2(a.c[0],a.c[1],b.c[0],b.c[1]);if(d>PERTO)continue;
+    let saiu=false;for(let k=i+1;k<j&&!saiu;k++){const x=seq[k];if(x.c&&m2(x.c[0],x.c[1],a.c[0],a.c[1])>150&&m2(x.c[0],x.c[1],b.c[0],b.c[1])>150)saiu=true}
+    if(saiu)out.push({i:i+1,j:j+1,d:Math.round(d)});
   }
   return out;
 }
@@ -364,11 +371,17 @@ async function organizar(aoa,name){
   inMap.forEach((s,k)=>optsOf[k]=s.optIdx);
   const st=snap(B,g,start,null);if(!st){rtSay('O ponto de partida fica longe das ruas do mapa (Paiçandu e Água Boa). Confira as coordenadas em Configurações.');return}
   // blocos: paradas do mesmo trecho de rua (entre duas esquinas) e paradas a até 60 m uma da outra
-  const n=inMap.length,par=[...Array(n).keys()],fnd=x=>{while(par[x]!==x)x=par[x]=par[par[x]];return x},uni=(a,b)=>{a=fnd(a);b=fnd(b);if(a!==b)par[b]=a};
-  // + paradas da MESMA rua a até 300 m uma da outra (mesmo com esquinas no meio): a rua é feita numa passada só
+  // + paradas da MESMA rua a até 300 m uma da outra (mesmo com esquinas no meio): a rua é feita numa passada só.
+  // Os blocos não passam de 12 paradas (senão o bloco "engole" meio bairro e o cálculo trava no celular);
+  // só o mesmo trecho entre duas esquinas fica sempre junto.
+  const n=inMap.length,par=[...Array(n).keys()],sz=new Int32Array(n).fill(1),fnd=x=>{while(par[x]!==x)x=par[x]=par[par[x]];return x};
+  const uni=(a,b,force)=>{a=fnd(a);b=fnd(b);if(a===b)return;if(!force&&sz[a]+sz[b]>MAX_BLOCO)return;par[b]=a;sz[a]+=sz[b]};
   const wName=s=>{const nm=B.names[B.ways[B.segW[s.seg]][0]]||'';return RO.norm(nm)};
+  const links=[];
   for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){const a=inMap[i],b=inMap[j],d=m2(a.c[0],a.c[1],b.c[0],b.c[1]);
-    if(a.chain===b.chain||d<=PERTO||(d<=MESMA_RUA&&wName(a)&&wName(a)===wName(b)))uni(i,j)}
+    if(a.chain===b.chain)links.push([0,d,i,j]);else if(d<=PERTO)links.push([1,d,i,j]);else if(d<=MESMA_RUA&&wName(a)&&wName(a)===wName(b))links.push([2,d,i,j])}
+  links.sort((x,y)=>x[0]-y[0]||x[1]-y[1]);
+  for(const [k,,i,j] of links)uni(i,j,k===0);
   const bIdx=new Map(),blocks=[],blockOf=new Int32Array(n);
   for(let i=0;i<n;i++){const rt=fnd(i);if(!bIdx.has(rt)){bIdx.set(rt,blocks.length);blocks.push([])}const b=bIdx.get(rt);blocks[b].push(i);blockOf[i]=b}
   const chainBlocks=new Map();inMap.forEach((s,i)=>{let l=chainBlocks.get(s.chain);if(!l)chainBlocks.set(s.chain,l=new Set());l.add(blockOf[i])});
@@ -378,13 +391,13 @@ async function organizar(aoa,name){
   S0.fill(Infinity);
   for(const so of st.opts){search(B,g,so.a,so.t,P_RET);for(let o=0;o<O;o++){const v=costTo2(B,g,so.a,so.t,opts[o].a,opts[o].t);if(!isFinite(v[0]))continue;const c=v[0]+PASSA*passados(B,g,so.a,v[3],-1,blockOf[optStop[o]],chainBlocks);if(c<S0[o]){S0[o]=c;S0m[o]=v[1];S0u[o]=v[2]}}}
   for(let p=0;p<O;p++){
-    if(p%15===0){rtSay(`Calculando caminhos… ${Math.round(p/O*100)}%`);await new Promise(r=>setTimeout(r,0))}
+    if(p%15===0){rtSay(`Calculando caminhos… ${Math.round(p/O*100)}%`);await new Promise(r=>setTimeout(r,25))}
     search(B,g,opts[p].a,opts[p].t,P_RET);const bp=blockOf[optStop[p]];
     for(let o=0;o<O;o++){const v=costTo2(B,g,opts[p].a,opts[p].t,opts[o].a,opts[o].t);const bo=blockOf[optStop[o]];
       C[p*O+o]=isFinite(v[0])?v[0]+(bo===bp?0:PASSA*passados(B,g,opts[p].a,v[3],bp,bo,chainBlocks)):Infinity;Mm[p*O+o]=v[1];Um[p*O+o]=v[2]}
   }
   // cada bloco é feito inteiro, numa passada só
-  rtSay('Montando a ordem…');await new Promise(r=>setTimeout(r,0));
+  rtSay('Montando a ordem…');await new Promise(r=>setTimeout(r,25));
   const posKey=k=>{const s=inMap[k];return chainPos(B,s.seg,s.segT)};
   const V=blocks.map(ks=>{
     const sameChain=ks.every(k=>inMap[k].chain===inMap[ks[0]].chain);
@@ -398,6 +411,9 @@ async function organizar(aoa,name){
     const near=(a,b)=>{const p=inMap[a],q=inMap[b];return !p.aprox&&!q.aprox&&m2(p.c[0],p.c[1],q.c[0],q.c[1])<=PERTO};
     return blockVariants(ks,optsOf,C,O,key,near,k=>wName(inMap[k]));
   });
+  {const m=new Map();for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){const a=blockOf[i],b=blockOf[j];if(a===b||inMap[i].aprox||inMap[j].aprox)continue;
+    if(m2(inMap[i].c[0],inMap[i].c[1],inMap[j].c[0],inMap[j].c[1])<=PERTO){const k=Math.min(a,b)+':'+Math.max(a,b);m.set(k,(m.get(k)||0)+1)}}
+   NEAR_PAIRS=[...m].map(([k,w])=>{const [a,b]=k.split(':').map(Number);return [a,b,w]})}
   const sol=await solveBlocks(V,S0,C,O,rtSay);
   const ev=evalBlocks(sol.ord,V,S0,C,O,true);
   const order=[],choice=[];ev.vars.forEach(v=>{order.push(...v.seq);choice.push(...v.ch)});
@@ -416,7 +432,7 @@ async function organizar(aoa,name){
   $('rtOut').hidden=false;
   $('rtStops').textContent=rows.length;$('rtKm').textContent=our.ok?our.km.toFixed(1).replace('.',','):'?';$('rtRet').textContent=our.ok?our.ret:'?';
   $('rtFora').textContent=fora.length;
-  $('rtForaList').textContent=fora.length?'Paradas próximas fora de sequência: '+fora.slice(0,15).map(f=>`${f.i} e ${f.j} (${f.d} m)`).join(' · ')+(fora.length>15?' …':''):'Nenhuma parada próxima ficou fora de sequência.';
+  $('rtForaList').textContent=fora.length?'Paradas deixadas para trás (a rota passou perto, foi embora e voltou depois): '+fora.slice(0,15).map(f=>`${f.i} e ${f.j} (${f.d} m)`).join(' · ')+(fora.length>15?' …':''):'Nenhuma parada ficou para trás: a rota não sai para longe e volta depois para buscar parada que estava ao lado.';
   const info=[];
   if(theirs.ok)info.push(`Na ordem da Shopee seriam ${theirs.km.toFixed(1).replace('.',',')} km e ${theirs.ret} retorno${theirs.ret===1?'':'s'}.`);
   if(our.ok&&our.ret)info.push(`Retorno só onde não tem outro jeito (rua sem saída) ou onde evita mais de 500 m de volta.`);
