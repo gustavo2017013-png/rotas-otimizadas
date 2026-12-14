@@ -743,6 +743,7 @@ function drawLists(){
   const admin=isAdmin();
   $('admin').hidden=!admin;$('mylist').hidden=admin;
   {const rt=$('rota');if(rt)rt.hidden=!admin} // "Organizar rota": só no app do administrador, por enquanto
+  $('cadT').textContent=(admin?'3':'2')+'. Cadastrar endereços'; // sem a parte 2, o cadastro vira a parte 2
   if(!admin)return;
   adCache=adminItems();
   const loc=adCache.filter(x=>!x.todos).length;

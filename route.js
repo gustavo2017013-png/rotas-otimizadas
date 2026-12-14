@@ -169,11 +169,15 @@ function streetMiddle(B,tok){
 // meia-volta só em rua sem saída (nas outras ruas ela custa 10 km: só se não houver outro caminho);
 // passar por um trecho de rua com paradas de outro bloco, sem entregar, também "custa" (deixar parada para trás / voltar na mesma rua).
 let P_RET=10000,PASSA=250,MESMA_RUA=300,W_FORA=250,W_VOLTA=250;const PERTO=60,MAX_BLOCO=12,ISOLADA=1500,CURTA=150,PEN_CURTA=150,VOLTA_TOL=150,W_EIXO=2;let SACUDIDAS_FIM=12;let NEAR_PAIRS=[],W_NEAR=0;let PASS_FN=null,PASS_S0=null,STOP_BLOCK=null,POSB=null;const W_PASS=400;
+// desvio absurdo: caminho > 3x a linha reta e > 400 m; cada metro além de 3x custa W_DESVIO a mais no acabamento
+const DESVIO_X=3,DESVIO_MIN=400,W_DESVIO=1;
+// trava de segurança: km da nossa ordem acima de 1,3x a linha reta (ou desvio absurdo que sobrou) = rota ruim
+const TRAVA_X=1.6,DESVIO_TRAVA=300; // desvio "grande": passa de 3x a linha reta por mais de 300 m
 // mesmo custo que costTo, mas também devolve o arco por onde chegou (para saber por quais ruas passou)
-function costTo2(B,g,a0,t0,b,t){
+function costTo2(B,g,a0,t0,b,t,P=P_RET){
   if(b===a0&&t>=t0){const m=(t-t0)*B.len[b>>1];return [m,m,0,-1,0]}
   const u=g.from(b);let best=[Infinity,Infinity,0,-1,0];
-  for(let k=g.ic[u];k<g.ic[u+1];k++){const c=g.inn[k];if(g.L[c]===Infinity)continue;const uu=(b===(c^1))?1:0,dead=uu&&B.chainDead[B.chain[c>>1]]?1:0,ut=uu-dead,v=g.L[c]+ut*P_RET+t*B.len[b>>1];if(v<best[0])best=[v,g.M[c]+t*B.len[b>>1],g.U[c]+ut,c,g.D[c]+dead]}
+  for(let k=g.ic[u];k<g.ic[u+1];k++){const c=g.inn[k];if(g.L[c]===Infinity)continue;const uu=(b===(c^1))?1:0,dead=uu&&B.chainDead[B.chain[c>>1]]?1:0,ut=uu-dead,v=g.L[c]+ut*P+t*B.len[b>>1];if(v<best[0])best=[v,g.M[c]+t*B.len[b>>1],g.U[c]+ut,c,g.D[c]+dead]}
   return best;
 }
 // quantos trechos de rua com paradas de OUTROS blocos o caminho atravessa (sem contar o de saída e o de chegada)
@@ -305,7 +309,7 @@ function foraDeSequencia(seq){
   return out;
 }function bestDirs(order,optsOf,S0,C,O){
   // programação dinâmica: para cada parada escolhe o sentido (lado) que dá o menor custo total
-  let prev=optsOf[order[0]].map(o=>({o,c:S0[o],p:null}));const hist=[prev];
+  let prev=optsOf[order[0]].map(o=>({o,c:isFinite(S0[o])?S0[o]:1e7,p:null}));const hist=[prev];
   for(let k=1;k<order.length;k++){
     const cur=optsOf[order[k]].map(o=>{let b=null;for(const q of prev){const c=q.c+C[q.o*O+o];if(!b||c<b.c)b={o,c,p:q}}return b});
     hist.push(cur);prev=cur;
@@ -313,6 +317,43 @@ function foraDeSequencia(seq){
   let end=prev[0];for(const q of prev)if(q.c<end.c)end=q;
   const choice=[];for(let q=end;q;q=q.p)choice.unshift(q.o);
   return {cost:end.c,choice};
+}
+// custo de uma ordem de paradas (escolhendo o melhor sentido de cada uma); partida sem caminho conta como 10.000 km
+function custoParadas(ord,optsOf,S0,C,O){
+  let po=optsOf[ord[0]],prev=po.map(o=>isFinite(S0[o])?S0[o]:1e7);
+  for(let k=1;k<ord.length;k++){const no=optsOf[ord[k]],cur=new Array(no.length).fill(Infinity);
+    for(let i=0;i<po.length;i++){const pv=prev[i];if(pv===Infinity)continue;const row=po[i]*O;for(let j=0;j<no.length;j++){const c=pv+C[row+no[j]];if(c<cur[j])cur[j]=c}}
+    prev=cur;po=no}
+  return Math.min(...prev);
+}
+// primeira ordem "vizinho mais perto": sempre a parada mais barata a seguir
+function vizinhoMaisPerto(ks,optsOf,S0,C,O,n){
+  const left=new Set(ks),ord=[];let cur=null;
+  while(left.size){let bk=-1,bc=Infinity;
+    for(const k of left)for(const o of optsOf[k]){let c;if(cur==null)c=isFinite(S0[o])?S0[o]:1e7;else{c=Infinity;for(const p of optsOf[cur])c=Math.min(c,C[p*O+o])}if(c<bc){bc=c;bk=k}}
+    if(bk<0)bk=left.values().next().value;ord.push(bk);left.delete(bk);cur=bk}
+  return ord;
+}
+// melhora a ordem parada por parada: move pedaços de 1 a 6 paradas (também invertidos) e inverte trechos (2-opt).
+// Número fixo de voltas (mesmo resultado em qualquer celular); "tail" fica sempre no fim.
+async function polirParadas(body,tail,optsOf,S0,C,O,n,say,pts){
+  if(body.length<4)return {ord:body.concat(tail),cost:custoParadas(body.concat(tail),optsOf,S0,C,O)};
+  const f=b=>custoParadas(tail.length?b.concat(tail):b,optsOf,S0,C,O);
+  let o=body.slice(),c=f(o);const N=o.length,T0=performance.now();
+  // vizinhas de cada parada (as 12 mais perto em linha reta): um pedaço só é encaixado ao lado delas
+  const viz=new Map();for(const a of body){viz.set(a,new Set(body.filter(b=>b!==a).map(b=>[m2(pts[a][0],pts[a][1],pts[b][0],pts[b][1]),b]).sort((x,y)=>x[0]-y[0]).slice(0,12).map(x=>x[1])))}
+  for(let volta=0;volta<40&&performance.now()-T0<90000;volta++){let mudou=false;
+    for(let L=1;L<=6;L++){for(let i=0;i+L<=N;i++){const seg=o.slice(i,i+L),rest=o.slice(0,i).concat(o.slice(i+L)),rev=L>1?seg.slice().reverse():null;
+        const va=viz.get(seg[0]),vb=viz.get(seg[L-1]);
+        for(let p=0;p<=rest.length;p++){
+          const x=rest[p-1],y=rest[p];if(!((x!=null&&(va.has(x)||vb.has(x)))||(y!=null&&(va.has(y)||vb.has(y)))||p===0))continue;
+          if(p!==i){const cand=rest.slice(0,p).concat(seg,rest.slice(p)),cc=f(cand);if(cc<c-1e-6){o=cand;c=cc;mudou=true;break}}
+          if(rev){const cand=rest.slice(0,p).concat(rev,rest.slice(p)),cc=f(cand);if(cc<c-1e-6){o=cand;c=cc;mudou=true;break}}}}
+      await new Promise(r=>setTimeout(r,0))}
+    for(let i=0;i<N-1;i++){for(let j=i+2;j<N;j++){const cand=o.slice(0,i).concat(o.slice(i,j+1).reverse(),o.slice(j+1)),cc=f(cand);if(cc<c-1e-6){o=cand;c=cc;mudou=true}}}
+    say&&say(`Conferindo a ordem parada por parada… (volta ${volta+1})`);await new Promise(r=>setTimeout(r,0));
+    if(!mudou)break}
+  return {ord:o.concat(tail),cost:c};
 }
 function costOf(order,optsOf,S0,C,O){
   let prev=optsOf[order[0]].map(o=>S0[o]);
@@ -422,11 +463,17 @@ async function organizar(aoa,name,fonte,eu=++RUN){
     return out};
   const passS=new Array(O0).fill(null),passL0=new Array(O0*O0).fill(null);
   for(const so of st.opts){search(B,g,so.a,so.t,P_RET);for(let o=0;o<O0;o++){const v=costTo2(B,g,so.a,so.t,opts[o].a,opts[o].t);if(!isFinite(v[0]))continue;const c=v[0]+PASSA*passados(B,g,so.a,v[3],-1,blockOf[optStop[o]],chainBlocks);if(c<S00[o]){S00[o]=c;S0m0[o]=v[1];S0u0[o]=v[2];S0d0[o]=v[4];passS[o]=passWalk(so.a,so.t,v[3],opts[o].t,-1,optStop[o])}}}
+  // DESVIO ABSURDO: caminho mais de 3 vezes a linha reta (e mais de 400 m) entre duas paradas, por exemplo dar a volta
+  // por um quarteirão comprido ou pela PR-323 para andar 100 m. Guardado à parte: o acabamento parada por parada foge dele.
+  const optPt=o=>{const a=opts[o].a,s=a>>1,f=(a&1)?1-opts[o].t:opts[o].t,A=B.segA[s],Bn=B.segB[s];return [B.lat[A]+(B.lat[Bn]-B.lat[A])*f,B.lon[A]+(B.lon[Bn]-B.lon[A])*f]};
+  const optP=opts.map((o,i)=>optPt(i));
+  const DES0=new Float64Array(O0*O0); // custo extra do desvio absurdo
   for(let p=0;p<O0;p++){
     if(p%15===0){rtSay(`Calculando caminhos… ${Math.round(p/O0*100)}%`);await new Promise(r=>setTimeout(r,25))}
     search(B,g,opts[p].a,opts[p].t,P_RET);const bp=blockOf[optStop[p]];
     for(let o=0;o<O0;o++){const v=costTo2(B,g,opts[p].a,opts[p].t,opts[o].a,opts[o].t);const bo=blockOf[optStop[o]];
-      C0[p*O0+o]=isFinite(v[0])?v[0]+(bo===bp?0:PASSA*passados(B,g,opts[p].a,v[3],bp,bo,chainBlocks)):Infinity;Mm0[p*O0+o]=v[1];Um0[p*O0+o]=v[2];Dm0[p*O0+o]=v[4];if(isFinite(v[0]))passL0[p*O0+o]=passWalk(opts[p].a,opts[p].t,v[3],opts[o].t,optStop[p],optStop[o])}
+      C0[p*O0+o]=isFinite(v[0])?v[0]+(bo===bp?0:PASSA*passados(B,g,opts[p].a,v[3],bp,bo,chainBlocks)):Infinity;Mm0[p*O0+o]=v[1];Um0[p*O0+o]=v[2];Dm0[p*O0+o]=v[4];if(isFinite(v[0]))passL0[p*O0+o]=passWalk(opts[p].a,opts[p].t,v[3],opts[o].t,optStop[p],optStop[o]);
+      if(o!==p&&isFinite(v[1])){const l=m2(optP[p][0],optP[p][1],optP[o][0],optP[o][1]);if(v[1]>DESVIO_X*l&&v[1]>DESVIO_MIN)DES0[p*O0+o]=W_DESVIO*(v[1]-DESVIO_X*l)}}
   }
   // MODOS de fazer cada parada: chegar e sair no mesmo sentido, ou (meia-volta curta) entrar na rua,
   // entregar e voltar, quando a entrega fica a até 150 m da esquina por onde entrou
@@ -435,9 +482,9 @@ async function organizar(aoa,name,fonte,eu=++RUN){
   inMap.forEach((s,k)=>{const ms=[];for(const o of s.optIdx)ms.push(modes.push({arr:o,dep:o,sh:0,k})-1);
     if(s.optIdx.length===2)for(const [x,y] of [[0,1],[1,0]]){const o=s.optIdx[x];if(fromEntry(o)<=CURTA)ms.push(modes.push({arr:o,dep:s.optIdx[y],sh:1,k})-1)}
     optsOf[k]=ms});
-  const O=modes.length,C=new Float64Array(O*O),Mm=new Float64Array(O*O),Um=new Int32Array(O*O),Dm=new Int32Array(O*O),S0=new Float64Array(O),S0m=new Float64Array(O),S0u=new Int32Array(O),S0d=new Int32Array(O);
+  const O=modes.length,C=new Float64Array(O*O),Mm=new Float64Array(O*O),Um=new Int32Array(O*O),Dm=new Int32Array(O*O),DESm=new Float64Array(O*O),S0=new Float64Array(O),S0m=new Float64Array(O),S0u=new Int32Array(O),S0d=new Int32Array(O);
   for(let j=0;j<O;j++){const mj=modes[j],pen=mj.sh?PEN_CURTA:0;S0[j]=S00[mj.arr]+pen;S0m[j]=S0m0[mj.arr];S0u[j]=S0u0[mj.arr];S0d[j]=S0d0[mj.arr];
-    for(let i=0;i<O;i++){const x=modes[i].dep*O0+mj.arr;C[i*O+j]=C0[x]+pen;Mm[i*O+j]=Mm0[x];Um[i*O+j]=Um0[x];Dm[i*O+j]=Dm0[x]}}
+    for(let i=0;i<O;i++){const x=modes[i].dep*O0+mj.arr;C[i*O+j]=C0[x]+pen;Mm[i*O+j]=Mm0[x];Um[i*O+j]=Um0[x];Dm[i*O+j]=Dm0[x];DESm[i*O+j]=DES0[x]}}
   PASS_FN=(i,j)=>passL0[modes[i].dep*O0+modes[j].arr];PASS_S0=j=>passS[modes[j].arr];STOP_BLOCK=blockOf;POSB=new Int32Array(blocks.length);
   // cada bloco é feito inteiro, numa passada só
   rtSay('Montando a ordem…');await new Promise(r=>setTimeout(r,25));
@@ -546,9 +593,29 @@ async function organizar(aoa,name,fonte,eu=++RUN){
     ordB=ordB.concat(best.p);
   }else if(isoB.length)ordB=isoB;
   const ev=evalBlocks(ordB,V,S0,C,O,true);
-  const order=[],choice=[];ev.vars.forEach(v=>{order.push(...v.seq);choice.push(...v.ch)});
+  let order=[],choice=[];ev.vars.forEach(v=>{order.push(...v.seq);choice.push(...v.ch)});
+  // ACABAMENTO PARADA POR PARADA: os blocos às vezes prendem a ordem num jeito ruim (num bairro de quarteirões compridos
+  // isso fez a rota pular de um lado para o outro). Aqui cada parada pode mudar de lugar sozinha ou em pedaços (também
+  // invertidos), com o mesmo custo de antes; fica a ordem que custar menos. As isoladas continuam no fim.
+  // Só troca se der menos km e não deixar paradas vizinhas da mesma rua fora de sequência.
+  if(!(location.hostname==='localhost'&&window.__semPolir)){rtSay('Conferindo a ordem parada por parada…');await new Promise(r=>setTimeout(r,25));
+   const tail=order.filter(k=>isoSet.has(k)),body0=order.filter(k=>!isoSet.has(k));
+   const kmOf=ch=>{let m=0;for(let k=1;k<ch.length;k++)m+=Mm[ch[k-1]*O+ch[k]];return m},foraOf=ord=>foraDeSequencia(ord.map(k=>inMap[k])).length;
+   const km0=kmOf(choice),f0=foraOf(order);let melhor=null;
+   const Cp=C.slice();for(let x=0;x<Cp.length;x++)Cp[x]+=DESm[x]; // mesmo custo + desvio absurdo
+   for(const ini of [body0,vizinhoMaisPerto(body0,optsOf,S0,Cp,O,n)]){ // começa da ordem dos blocos e de um "vizinho mais perto"
+     const r1=await polirParadas(ini,tail,optsOf,S0,Cp,O,n,rtSay,inMap.map(s=>s.c)),ch=bestDirs(r1.ord,optsOf,S0,Cp,O).choice,km=kmOf(ch);
+     if(km<km0-50&&foraOf(r1.ord)<=f0&&(!melhor||km<melhor.km))melhor={km,ord:r1.ord,ch}}
+   if(melhor){order=melhor.ord;choice=melhor.ch}}
   const statsCh=ch=>{let m=S0m[ch[0]],u=S0u[ch[0]],d=S0d[ch[0]];for(let k=1;k<ch.length;k++){m+=Mm[ch[k-1]*O+ch[k]];u+=Um[ch[k-1]*O+ch[k]];d+=Dm[ch[k-1]*O+ch[k]]}return {km:m/1000,ret:u,dead:d,ok:isFinite(m)}};
   const our=statsCh(choice);
+  // DESVIOS ABSURDOS que sobraram (caminho > 3x a linha reta e > 400 m entre duas paradas seguidas) e a TRAVA DE SEGURANÇA
+  const desvios=[];let reta=0;
+  for(let k=1;k<order.length;k++){const p=inMap[order[k-1]],q=inMap[order[k]],m=Mm[choice[k-1]*O+choice[k]],l=m2(p.c[0],p.c[1],q.c[0],q.c[1]);reta+=l;
+    if(m>DESVIO_X*l&&m>DESVIO_MIN)desvios.push({k,m,l,de:p,ate:q})}
+  const razao=reta>0?our.km*1000/reta:1;
+  const desviosGrandes=desvios.filter(d=>d.m-DESVIO_X*d.l>DESVIO_TRAVA);
+  const trava=our.ok&&(razao>TRAVA_X||desviosGrandes.length>0);
   // comparação: a ordem da Shopee (como veio na planilha)
   const shop=[...Array(n).keys()],resS=bestDirs(shop,optsOf,S0,C,O),theirs=statsCh(resS.choice);
   // conferência: paradas a até 60 m uma da outra cuja ordem difere em mais de 3
@@ -561,8 +628,13 @@ async function organizar(aoa,name,fonte,eu=++RUN){
   // CONFERÊNCIA: toda Sequence e todo SPX TN da planilha organizada existem na planilha escolhida, e nenhum falta
   const conf=conferir(fonte||aoa,saida);
   $('rtRota').textContent=RO.rotaInfo(fonte||aoa,name).txt;
-  $('rtErr').hidden=conf.ok;$('rtErr').textContent=conf.ok?'':conf.msg;$('rtBtns').hidden=!conf.ok;
+  $('rtErr').hidden=conf.ok;$('rtErr').textContent=conf.ok?'':conf.msg;$('rtBtns').hidden=!conf.ok||trava;
   lastOut=conf.ok?saida:null;
+  // trava: aviso grande e só deixa baixar depois de marcar "Entendi"
+  $('rtTrava').hidden=!(conf.ok&&trava);$('rtTravaOk').checked=false;
+  {const t=[];if(razao>TRAVA_X)t.push(`Pelas ruas ela dá ${our.km.toFixed(1).replace('.',',')} km, ${razao.toFixed(1).replace('.',',')} vezes a distância em linha reta entre as paradas (o normal é até ${TRAVA_X.toFixed(1).replace('.',',')}).`);
+   if(desviosGrandes.length)t.push(`${desviosGrandes.length} desvio${desviosGrandes.length>1?'s':''} grande${desviosGrandes.length>1?'s':''} que não consegui resolver (a lista está mais abaixo).`);
+   $('rtTravaTxt').textContent=t.join(' ')}
   lastName=String(name||'rota').replace(/\.[^.]+$/,'').replace(/-otimizada$/,'')+'-rota.xlsx';
   // endereços com Atenção (PNR): quadro amarelo com a lista (pela coluna Notas)
   {const iN=saida[0].findIndex(h=>RO.norm(h)==='notas'),iA=saida[0].findIndex(h=>RO.norm(h)==='destination address');const pn=[];
@@ -584,9 +656,12 @@ async function organizar(aoa,name,fonte,eu=++RUN){
   if(aprox)info.push(`${aprox} parada${aprox>1?'s':''} sem GPS ${aprox>1?'foram colocadas':'foi colocada'} no meio da rua com o mesmo nome (posição aproximada).`);
   if(outMap.length)info.push(`${outMap.length} parada${outMap.length>1?'s':''} sem GPS ou fora do mapa de Paiçandu/Água Boa ficaram no fim da lista: confira.`);
   if(bad.length)info.push('Trecho com sentido preferido que não achei no mapa: '+bad.join(' · '));
+  if(desvios.length){const sh=s=>s.addr.split(',').slice(0,2).join(',');
+    info.push(`Desvio${desvios.length>1?'s':''} suspeito${desvios.length>1?'s':''} (caminho mais de 3 vezes a linha reta): ${desvios.slice(0,6).map(d=>`${d.k} → ${d.k+1} (${sh(d.de)} → ${sh(d.ate)}: ${Math.round(d.m)} m pelas ruas, ${Math.round(d.l)} m em linha reta)`).join(' · ')}${desvios.length>6?` · e mais ${desvios.length-6}`:''}.`)}
+  if(isoL.length)info.push(`Confira o GPS da${isoL.length>1?'s':''} parada${isoL.length>1?'s':''} isolada${isoL.length>1?'s':''}: se estiver errado, corrija no cadastro de endereços.`);
   $('rtInfo').textContent=info.join(' ');
   rtSay(conf.ok?'':'Não deixei baixar: a conferência achou diferença entre a planilha organizada e a que você escolheu.');
-  window.__rotaDebug={conf,passFn:PASS_FN,blockOf,blocksAll:blocks,evalOrder:ord=>{const rr=bestDirs(ord,optsOf,S0,C,O);return {...statsCh(rr.choice),curtas:rr.choice.filter(m=>modes[m].sh).length,choice:rr.choice}},order,choice,opts,modes,isoSet,header:r.header,inMap,our,theirs,fora,blocks,g,B,Um,Mm,O,S0u,startOpts:st.opts}; // para conferência
+  window.__rotaDebug={conf,passFn:PASS_FN,blockOf,blocksAll:blocks,evalOrder:ord=>{const rr=bestDirs(ord,optsOf,S0,C,O);return {...statsCh(rr.choice),curtas:rr.choice.filter(m=>modes[m].sh).length,choice:rr.choice}},order,choice,opts,modes,isoSet,header:r.header,inMap,our,theirs,fora,blocks,g,B,Um,Mm,O,S0u,startOpts:st.opts,C,S0,S0m,optsOf}; // para conferência
 }
 // Sequence e SPX TN: os da planilha organizada têm que ser exatamente os da planilha escolhida
 function conferir(fonte,saida){
@@ -605,7 +680,7 @@ function conferir(fonte,saida){
   }
   return erros.length?{ok:false,msg:'ERRO: a planilha organizada não bate com a que você escolheu: '+erros.join('; ')+'. Não deixei baixar. Escolha a planilha de novo.'}:{ok:true};
 }
-if(location.hostname==='localhost')window.__conferir=conferir; // só nos testes no computador
+if(location.hostname==='localhost'){window.__conferir=conferir;window.__setP=(k,v)=>{if(k==='P_RET')P_RET=v;if(k==='PASSA')PASSA=v;return {P_RET,PASSA}}} // só nos testes no computador
 // cada planilha começa do zero: apaga o resultado e tudo o que sobrou da rota anterior
 let RUN=0;
 function limparOrganizar(){
@@ -613,7 +688,9 @@ function limparOrganizar(){
   NEAR_PAIRS=[];PASS_FN=null;PASS_S0=null;STOP_BLOCK=null;POSB=null;G=null;
   $('rtOut').hidden=true;for(const id of ['rtRota','rtInfo','rtForaList','rtErr'])$(id).textContent='';
   $('rtErr').hidden=true;$('rtBtns').hidden=false;RO.pnrBox($('rtPnr'),[]);
+  $('rtTrava').hidden=true;$('rtTravaOk').checked=false;$('rtTravaTxt').textContent='';
 }
+$('rtTravaOk').addEventListener('change',e=>{$('rtBtns').hidden=!(e.target.checked&&lastOut)});
 const ocupado=on=>{const inp=$('rtFile');inp.disabled=on;inp.closest('label').classList.toggle('busy',on)};
 $('rtFile').addEventListener('change',async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
