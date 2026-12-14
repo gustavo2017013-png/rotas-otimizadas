@@ -38,6 +38,8 @@
     </div>
     <p class="file" id="sGpsInfo"></p>
     <p class="file" id="sFile"></p>
+    <p class="rotaid" id="sRota"></p>
+    <div class="pnrbox" id="sPnr" hidden></div>
 
     <div class="col">
       <button class="pri" id="dl">Baixar planilha otimizada</button>
@@ -48,7 +50,7 @@
 
 
   <details class="cfg" id="mylist">
-    <summary>Meus endereços corrigidos (<span id="myN">0</span>)</summary>
+    <summary>Meus endereços (<span id="myN">0</span>)</summary>
     <p class="hint"><b>Só valem neste celular.</b> Têm prioridade sobre a lista de todos. No Google Maps, toque e segure no lugar certo e copie os números que aparecem. Se não tiver número (ex.: Correios), deixe o Número vazio ou escreva S/N.</p>
     <ul class="glist" id="myList"></ul>
     <div class="gform">
@@ -56,8 +58,10 @@
       <label class="f">Rua<input type="text" id="myRua" placeholder="Ex.: Rua São Vicente" autocomplete="off"></label>
       <label class="f">Número (ou S/N, ou o que vem escrito no lugar do número)<input type="text" id="myNum" placeholder="Ex.: 471, S/N ou Rcc solução ambiental" autocomplete="off"></label>
       <label class="f">Cidade<input type="text" id="myCity" placeholder="Ex.: Paiçandu" autocomplete="off"></label>
-      <label class="f">Coordenadas (copiadas do Google Maps)<input type="text" id="myCoord" placeholder="-23.4521, -52.0533" autocomplete="off"></label>
-      <label class="f">Observação (opcional)<input type="text" id="myObs" placeholder="Ex.: casa de esquina, portão preto" autocomplete="off"></label>
+      <label class="f">Coordenadas (opcional; copiadas do Google Maps, corrigem o GPS)<input type="text" id="myCoord" placeholder="-23.4521, -52.0533" autocomplete="off"></label>
+      <label class="f">Observação (opcional; vai nas Notas sempre que o endereço vier na rota)<input type="text" id="myObs" placeholder="Ex.: casa de esquina, portão preto" autocomplete="off"></label>
+      <label class="ck"><input type="checkbox" id="myPnr"> Atenção (PNR)</label>
+      <label class="f" hidden>Motivo da atenção<input type="text" id="myMotivo" placeholder="Ex.: cliente disse que não recebeu, entregar só em mãos" autocomplete="off"></label>
       <div class="frow"><button class="pri" id="mySave">Adicionar</button><button id="myCancel" hidden>Cancelar</button></div>
     </div>
     <div class="msg" id="myMsg" role="status"></div>
@@ -66,7 +70,7 @@
   </details>
 
   <details class="cfg" id="admin" hidden>
-    <summary>Endereços corrigidos (<span id="adN">0</span>)</summary>
+    <summary>Endereços cadastrados (<span id="adN">0</span>)</summary>
     <p class="hint">Modo administrador: os seus endereços e os da lista de todos, numa lista só. <b>Todos</b> = vale para os colegas; <b>Só neste celular</b> = só para você.</p>
     <p class="file" id="shInfo"></p>
     <div class="msg" id="shMsg" role="status"></div>
@@ -79,8 +83,10 @@
       <label class="f">Rua<input type="text" id="adRua" placeholder="Ex.: Rua São Vicente" autocomplete="off"></label>
       <label class="f">Número (ou S/N, ou o que vem escrito no lugar do número)<input type="text" id="adNum" placeholder="Ex.: 471, S/N ou Rcc solução ambiental" autocomplete="off"></label>
       <label class="f">Cidade<input type="text" id="adCity" placeholder="Ex.: Paiçandu" autocomplete="off"></label>
-      <label class="f">Coordenadas (copiadas do Google Maps)<input type="text" id="adCoord" placeholder="-23.4521, -52.0533" autocomplete="off"></label>
-      <label class="f">Observação (opcional)<input type="text" id="adObs" placeholder="Ex.: casa de esquina" autocomplete="off"></label>
+      <label class="f">Coordenadas (opcional; copiadas do Google Maps, corrigem o GPS)<input type="text" id="adCoord" placeholder="-23.4521, -52.0533" autocomplete="off"></label>
+      <label class="f">Observação (opcional; vai nas Notas sempre que o endereço vier na rota)<input type="text" id="adObs" placeholder="Ex.: casa de esquina" autocomplete="off"></label>
+      <label class="ck"><input type="checkbox" id="adPnr"> Atenção (PNR)</label>
+      <label class="f" hidden>Motivo da atenção<input type="text" id="adMotivo" placeholder="Ex.: cliente disse que não recebeu, entregar só em mãos" autocomplete="off"></label>
       <label class="ck"><input type="checkbox" id="adAll" checked> Valer para todos (envia para os colegas)</label>
       <p class="hint" id="adAllWarn" hidden>Ao salvar desmarcado, este endereço sai da lista de todos e fica só neste celular.</p>
       <div class="frow"><button class="pri" id="adSave">Adicionar</button><button id="adCancel" hidden>Cancelar</button></div>
@@ -103,6 +109,7 @@
     <label class="ck"><input type="checkbox" id="rtFromHere"> Sair da minha localização agora (em vez da partida das Configurações)</label>
     <div class="msg" id="rtMsg" role="status"></div>
     <div id="rtOut" hidden>
+      <p class="rotaid" id="rtRota"></p>
       <div class="sum">
         <div><b id="rtStops">0</b><span>paradas</span></div>
         <div><b id="rtKm">0</b><span>km estimados</span></div>
@@ -111,7 +118,9 @@
       </div>
       <p class="file" id="rtForaList"></p>
       <p class="file" id="rtInfo"></p>
-      <div class="col">
+      <div class="pnrbox" id="rtPnr" hidden></div>
+      <div class="errbox" id="rtErr" hidden></div>
+      <div class="col" id="rtBtns">
         <button class="pri" id="rtDl">Baixar rota organizada</button>
         <button id="rtSh">Compartilhar</button>
       </div>
@@ -152,7 +161,7 @@
   </details>
 
   <p class="note">Sua planilha da rota é processada só no seu celular. Nenhum dado dela é enviado.</p>
-  <p class="ver">Versão 24 · 11/12/2026</p>
+  <p class="ver">Versão 25 · 14/12/2026</p>
 </div>
 
 <script src="app.js"></script>

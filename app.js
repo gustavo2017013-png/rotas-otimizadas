@@ -94,20 +94,22 @@ function zip(entries){
   return new Blob([...parts,...cd,new Uint8Array(e.buffer)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
 function colName(i){let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s}
-function writeXlsx(aoa,widths){
-  const rows=aoa.map((r,ri)=>`<row r="${ri+1}">`+r.map((v,ci)=>{
+// amarelas: números das linhas (0 = cabeçalho) que saem com a linha inteira pintada de amarelo (Atenção PNR)
+function writeXlsx(aoa,widths,amarelas){
+  const Y=amarelas instanceof Set?amarelas:new Set(amarelas||[]);
+  const rows=aoa.map((r,ri)=>{const am=ri>0&&Y.has(ri),st=am?' s="2"':'';return `<row r="${ri+1}"${am?' s="2" customFormat="1"':''}>`+r.map((v,ci)=>{
     const ref=colName(ci)+(ri+1),s=String(v??'');
-    if(ri>0&&typeof v==='number')return `<c r="${ref}"><v>${v}</v></c>`;
-    if(ri>0&&/^-?\d{1,9}$/.test(s))return `<c r="${ref}"><v>${s}</v></c>`;
-    return `<c r="${ref}" t="inlineStr"${ri===0?' s="1"':''}><is><t xml:space="preserve">${toxml(s)}</t></is></c>`;
-  }).join('')+'</row>').join('');
+    if(ri>0&&typeof v==='number')return `<c r="${ref}"${st}><v>${v}</v></c>`;
+    if(ri>0&&/^-?\d{1,9}$/.test(s))return `<c r="${ref}"${st}><v>${s}</v></c>`;
+    return `<c r="${ref}" t="inlineStr"${ri===0?' s="1"':st}><is><t xml:space="preserve">${toxml(s)}</t></is></c>`;
+  }).join('')+'</row>'}).join('');
   const cols=widths?`<cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols>`:'';
   return zip([
     ['[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
     ['_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
     ['xl/workbook.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Paradas" sheetId="1" r:id="rId1"/></sheets></workbook>'],
     ['xl/_rels/workbook.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
-    ['xl/styles.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs></styleSheet>'],
+    ['xl/styles.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1"/></cellXfs></styleSheet>'],
     ['xl/worksheets/sheet1.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>${rows}</sheetData></worksheet>`]
   ]);
 }
@@ -456,13 +458,21 @@ function checkAddr(x){
   if(!streetTokens(rua).length)return {err:'falta o nome da rua'};
   if(numero&&!isHouseNum(numero)&&!/\p{L}{2,}/u.test(numero))return {err:`o número “${numero}” não é um número de casa (ex.: 270, 335A, S/N ou o nome que vem no lugar do número)`};
   if(!norm(cidade))return {err:'falta a cidade'};
+  // Coordenadas: opcionais. Preenchidas = valem como endereço corrigido.
   const cTxt=Array.isArray(x.coord)?x.coord:String(x.coord??'').trim();
-  if(!String(cTxt).trim())return {err:'faltam as coordenadas'};
-  const c=parseCoord(cTxt);
-  if(!c)return {err:'as coordenadas estão num formato que não entendi (cole como o Google Maps mostra: -23.4521, -52.0533)'};
-  if(!inPR(c))return {err:inPR([c[1],c[0]])?'as coordenadas estão invertidas (primeiro vem a latitude, ex.: -23.45; depois a longitude, ex.: -52.05)':'as coordenadas ficam fora do Paraná'};
-  return {e:{rua,numero:isHouseNum(numero)?numero.replace(/\s+/g,'').toUpperCase():numero,cidade,coord:c,obs}};
+  let c=null;
+  if(String(cTxt).trim()){
+    c=parseCoord(cTxt);
+    if(!c)return {err:'as coordenadas estão num formato que não entendi (cole como o Google Maps mostra: -23.4521, -52.0533)'};
+    if(!inPR(c))return {err:inPR([c[1],c[0]])?'as coordenadas estão invertidas (primeiro vem a latitude, ex.: -23.45; depois a longitude, ex.: -52.05)':'as coordenadas ficam fora do Paraná'};
+  }
+  // Atenção (PNR): sim/não + motivo
+  const pnr=simNao(x.pnr),motivo=pnr?clip(x.motivo,200):'';
+  if(!c&&!obs&&!pnr)return {err:'preencha as coordenadas, a observação ou marque Atenção (PNR)'};
+  return {e:{rua,numero:isHouseNum(numero)?numero.replace(/\s+/g,'').toUpperCase():numero,cidade,coord:c,obs,pnr,motivo}};
 }
+// "sim", "s", "x", "true", "verdadeiro", "1" = sim
+const simNao=v=>v===true||/^(sim|s|x|true|verdadeiro|1|yes)$/.test(norm(v));
 // número de casa de verdade (só algarismos, com ou sem letra)
 const isHouseNum=n=>/^\d{1,6}\s*[a-z]?$/i.test(String(n).trim());
 // cadastro com TEXTO no lugar do número ("Rcc solução ambiental")
@@ -564,13 +574,13 @@ function parseShared(text){
   if(h<0)return {err:'a lista de todos veio vazia'};
   const H=aoa[h].map(x=>norm(x));
   const col=(...ks)=>H.findIndex(x=>ks.some(k=>x===k||x.startsWith(k)));
-  const ci={rua:col('rua'),numero:col('numero'),cidade:col('cidade'),coord:col('coordenada'),obs:col('observ'),id:col('id')};
-  if(ci.rua<0||ci.cidade<0||ci.coord<0)return {err:'a primeira linha da planilha precisa ter as colunas Rua, Número, Cidade e Coordenadas'};
+  const ci={rua:col('rua'),numero:col('numero'),cidade:col('cidade'),coord:col('coordenada'),obs:col('observ'),id:col('id'),pnr:col('atencao'),motivo:col('motivo')};
+  if(ci.rua<0||ci.cidade<0)return {err:'a primeira linha da planilha precisa ter as colunas Rua, Número, Cidade e Coordenadas'};
   const entries=[],warnings=[];
   for(let i=h+1;i<aoa.length;i++){
     const r=aoa[i]||[];if(!r.some(c=>String(c).trim()))continue;
     const g=k=>ci[k]>=0?r[ci[k]]??'':'';
-    const c=checkAddr({rua:g('rua'),numero:g('numero'),cidade:g('cidade'),coord:g('coord'),obs:g('obs')});
+    const c=checkAddr({rua:g('rua'),numero:g('numero'),cidade:g('cidade'),coord:g('coord'),obs:g('obs'),pnr:g('pnr'),motivo:g('motivo')});
     if(c.err)warnings.push(`Linha ${i+1}: ${c.err}.`);else entries.push(withId({id:g('id')},c.e));
   }
   if(!entries.length)return {err:warnings.length?'nenhuma linha da planilha está preenchida certo':'a lista de todos veio vazia',warnings};
@@ -628,7 +638,7 @@ async function flushQueue(){
       try{j=await callScript({acao:op.acao,id:op.id,endereco:op.endereco,antes:op.antes})}catch(e){break} // sem internet: tenta depois
       if(j.ok){queue.shift();recent.push({...op,t:Date.now()});sent++}
       else if(j.erro==='chave'){refused=true;break}
-      else{queue.shift();adSay(`O script não aceitou uma mudança (${String(j.erro||'erro').slice(0,80)}).`)}
+      else{queue.shift();adSay(`O script não aceitou uma mudança (${String(j.erro||'erro').slice(0,80)}).`+(/inv[aá]lido/.test(String(j.erro))?' Endereço sem coordenadas ou com Atenção (PNR) precisa do Apps Script versão 3.':''))}
     }
   }finally{
     flushing=false;lsSet(QUEUE_KEY,queue);lsSet(RECENT_KEY,recent);
@@ -656,10 +666,13 @@ function sharedView(){
 }
 
 // junta as listas: Meus endereços primeiro; da lista de todos, só o que não repete um dos meus
+// (o mesmo endereço nas duas listas: vale o meu; o que estiver vazio no meu vem da lista de todos)
 function allAddrs(){
-  const mk=new Set(mine.map(addrKey2));
   const all=isAdmin()?sharedView():shared.entries;
-  return [...mine.map(e=>({...e,src:'meus'})),...all.filter(e=>!mk.has(addrKey2(e))).map(e=>({...e,src:'todos'}))];
+  const tk=new Map(all.map(e=>[addrKey2(e),e]));
+  const mk=new Set(mine.map(addrKey2));
+  return [...mine.map(e=>{const t=tk.get(addrKey2(e));return t?{...e,coord:e.coord||t.coord||null,obs:e.obs||t.obs||'',pnr:!!(e.pnr||t.pnr),motivo:e.motivo||t.motivo||'',src:'meus'}:{...e,src:'meus'}}),
+    ...all.filter(e=>!mk.has(addrKey2(e))).map(e=>({...e,src:'todos'}))];
 }
 // separa por cidade e por rua; palavras repetidas entre ruas diferentes da mesma cidade não são "principais"
 function buildIndex(list){
@@ -670,7 +683,7 @@ function buildIndex(list){
 }
 const GPS_LABEL={fix:'endereço corrigido',viz:'endereço vizinho'};
 function expectedPoint(entries,n){
-  const nums=entries.filter(e=>isHouseNum(e.numero)).map(e=>({e,n:numInt(e.numero)})); // cadastros sem número ou com texto nunca entram aqui
+  const nums=entries.filter(e=>e.coord&&isHouseNum(e.numero)).map(e=>({e,n:numInt(e.numero)})); // cadastros sem número ou com texto nunca entram aqui
   const eq=nums.find(x=>x.n===n);if(eq)return eq.e.coord;
   let lo=null,hi=null;
   for(const x of nums){if(x.n<n&&(!lo||x.n>lo.n))lo=x;if(x.n>n&&(!hi||x.n<hi.n))hi=x}
@@ -681,10 +694,11 @@ function expectedPoint(entries,n){
 function computeGps(){
   const idx=buildIndex(allAddrs());
   const tot={fix:0,viz:0};
+  // s.cad = o endereço cadastrado que bate (para a Observação e a Atenção PNR, mesmo sem coordenadas)
+  // s.gps = só quando o cadastro tem coordenadas (e a planilha tem colunas de GPS)
+  const achou=(s,ex)=>{s.cad=ex;if(ex.coord&&map.lat!=null&&map.lon!=null){s.gps={tipo:'fix',coord:ex.coord,src:ex.src};tot.fix++}};
   for(const s of stops){
-    s.gps=null;
-    if(map.lat==null||map.lon==null)continue;
-    const shopee=coord(s.r);
+    s.gps=null;s.cad=null;
     for(const r of s.items){
       const city=idx[cityOf(r)];if(!city)continue;
       if(isDistrict(streetOf(r)))continue; // "Água Boa" sozinho não é nome de rua: não compara nem calcula vizinho
@@ -697,12 +711,12 @@ function computeGps(){
         // depois o cadastro S/N da rua (ex.: "Correios, S/N")
         const ref=rowRefText(r);
         const ex=(ref&&entries.find(e=>isRefNum(e.numero)&&refMatch(e.numero,ref)))||entries.find(e=>!numKey(e.numero));
-        if(ex){s.gps={tipo:'fix',coord:ex.coord,src:ex.src};tot.fix++;break}
+        if(ex){achou(s,ex);break}
         continue;
       }
       // a) endereço exato (cadastro com o mesmo número)
       const ex=entries.find(e=>numKey(e.numero)&&numKey(e.numero)===nk);
-      if(ex){s.gps={tipo:'fix',coord:ex.coord,src:ex.src};tot.fix++;break}
+      if(ex){achou(s,ex);break}
       // (regra do "endereço vizinho" DESLIGADA a pedido: em ruas com numeração fora de ordem, como a Av. Ivaí,
       //  ela trocava o GPS certo da Shopee pelo ponto de um número vizinho. Só o endereço EXATO é corrigido.)
     }
@@ -715,7 +729,10 @@ function computeGps(){
 const sayIn=id=>t=>{const m=$(id);m.textContent=t;m.style.display=t?'block':'none'};
 const mySay=sayIn('myMsg'),cfSay=sayIn('cfMsg'),adSay=sayIn('adMsg');
 const numTxt=n=>n||'S/N';
-const itemHtml=(e,i,btns)=>`<li><span>${esc(e.rua)}, ${esc(numTxt(e.numero))}<small>${esc(e.cidade)} · ${esc(fmtC(e.coord))}${e.obs?' · '+esc(e.obs):''}</small></span>${btns?`<span class="lbtn"><button data-e="${i}" aria-label="Editar ${esc(e.rua)}">Editar</button><button data-i="${i}" aria-label="Apagar ${esc(e.rua)}">Apagar</button></span>`:''}</li>`;
+// linha de detalhe do cadastro: cidade · coordenadas · observação; e a etiqueta amarela de Atenção (PNR)
+const cadSmall=e=>[e.cidade,e.coord?fmtC(e.coord):'sem coordenadas',e.obs].filter(Boolean).map(esc).join(' · ')+(e.pnr?`<em class="pnrtxt">Atenção PNR${e.motivo?': '+esc(e.motivo):''}</em>`:'');
+const pnrTag=e=>e.pnr?'<span class="tag pnr">Atenção</span>':'';
+const itemHtml=(e,i,btns)=>`<li><span>${esc(e.rua)}, ${esc(numTxt(e.numero))} ${pnrTag(e)}<small>${cadSmall(e)}</small></span>${btns?`<span class="lbtn"><button data-e="${i}" aria-label="Editar ${esc(e.rua)}">Editar</button><button data-i="${i}" aria-label="Apagar ${esc(e.rua)}">Apagar</button></span>`:''}</li>`;
 let myEdit=-1,adEdit=null,adCache=[];
 function drawLists(){
   // meus endereços (todo mundo)
@@ -738,12 +755,12 @@ function drawLists(){
   $('shWarn').innerHTML=shared.warnings.map(w=>`<li>${esc(w)}</li>`).join('');
   const qn=queue.length,q=$('adQueue');q.textContent=qn?`${qn} mudança${qn>1?'s':''} esperando internet para ser enviada${qn>1?'s':''}. O app tenta de novo sozinho.`:'';q.style.display=qn?'block':'none';
   const s=norm($('adSearch').value);
-  const shown=adCache.map((x,i)=>[x,i]).filter(([x])=>!s||norm(`${x.e.rua} ${x.e.numero} ${x.e.cidade} ${x.e.obs}`).includes(s));
+  const shown=adCache.map((x,i)=>[x,i]).filter(([x])=>!s||norm(`${x.e.rua} ${x.e.numero} ${x.e.cidade} ${x.e.obs} ${x.e.pnr?'atencao pnr '+x.e.motivo:''}`).includes(s));
   $('adList').innerHTML=shown.map(([x,i])=>{
     const e=x.e,tag=x.pend?'<span class="tag pend">Pendente de envio</span>':x.todos?'<span class="tag all">Todos</span>':'<span class="tag loc">Só neste celular</span>';
     const send=!x.todos?`<button data-s="${i}">Enviar para todos</button>`:'';
     const del=adConfirm===i?`<button class="danger" data-i="${i}">Confirmar: apagar</button>`:`<button data-i="${i}" aria-label="Apagar ${esc(e.rua)}">Apagar</button>`;
-    return `<li><span>${esc(e.rua)}, ${esc(numTxt(e.numero))} ${tag}<small>${esc(e.cidade)} · ${esc(fmtC(e.coord))}${e.obs?' · '+esc(e.obs):''}</small></span><span class="lbtn">${send}<button data-e="${i}" aria-label="Editar ${esc(e.rua)}">Editar</button>${del}</span></li>`;
+    return `<li><span>${esc(e.rua)}, ${esc(numTxt(e.numero))} ${tag}${pnrTag(e)}<small>${cadSmall(e)}</small></span><span class="lbtn">${send}<button data-e="${i}" aria-label="Editar ${esc(e.rua)}">Editar</button>${del}</span></li>`;
   }).join('')||`<li class="hint">${s?'Nada encontrado.':'Nenhum endereço corrigido ainda.'}</li>`;
 }
 // lista única do administrador: endereços de todos (com as mudanças pendentes) + os que estão só neste celular
@@ -758,10 +775,14 @@ function adminItems(){
 const lastCity=()=>{try{return localStorage.getItem(CITY_KEY)||'Paiçandu'}catch(e){return 'Paiçandu'}};
 const rememberCity=c=>{try{localStorage.setItem(CITY_KEY,c)}catch(e){}};
 // formulário genérico (meus endereços / endereços de todos)
-const F=p=>({rua:$(p+'Rua'),num:$(p+'Num'),city:$(p+'City'),coord:$(p+'Coord'),obs:$(p+'Obs'),title:$(p+'FormT'),save:$(p+'Save'),cancel:$(p+'Cancel')});
-function formReset(p){const f=F(p);f.title.textContent='Adicionar endereço';f.save.textContent='Adicionar';f.cancel.hidden=true;for(const k of ['rua','num','coord','obs'])f[k].value='';f.city.value=lastCity();if(p==='ad'){$('adAll').checked=true;$('adAllWarn').hidden=true}}
-function formFill(p,e,title){const f=F(p);f.rua.value=e.rua;f.num.value=e.numero||'';f.city.value=e.cidade;f.coord.value=fmtC(e.coord);f.obs.value=e.obs||'';f.title.textContent=title;f.save.textContent='Salvar';f.cancel.hidden=false;f.coord.scrollIntoView({block:'center'});f.coord.focus()}
-const formRead=p=>{const f=F(p);return checkAddr({rua:f.rua.value,numero:f.num.value,cidade:f.city.value,coord:f.coord.value,obs:f.obs.value})};
+const F=p=>({rua:$(p+'Rua'),num:$(p+'Num'),city:$(p+'City'),coord:$(p+'Coord'),obs:$(p+'Obs'),pnr:$(p+'Pnr'),motivo:$(p+'Motivo'),title:$(p+'FormT'),save:$(p+'Save'),cancel:$(p+'Cancel')});
+const motivoVis=p=>{const f=F(p);f.motivo.closest('label').hidden=!f.pnr.checked};
+function formReset(p){const f=F(p);f.title.textContent='Adicionar endereço';f.save.textContent='Adicionar';f.cancel.hidden=true;for(const k of ['rua','num','coord','obs','motivo'])f[k].value='';f.pnr.checked=false;motivoVis(p);f.city.value=lastCity();if(p==='ad'){$('adAll').checked=true;$('adAllWarn').hidden=true}}
+function formFill(p,e,title){const f=F(p);f.rua.value=e.rua;f.num.value=e.numero||'';f.city.value=e.cidade;f.coord.value=fmtC(e.coord);f.obs.value=e.obs||'';f.pnr.checked=!!e.pnr;f.motivo.value=e.motivo||'';motivoVis(p);f.title.textContent=title;f.save.textContent='Salvar';f.cancel.hidden=false;f.rua.scrollIntoView({block:'center'});f.coord.focus()}
+const formRead=p=>{const f=F(p);return checkAddr({rua:f.rua.value,numero:f.num.value,cidade:f.city.value,coord:f.coord.value,obs:f.obs.value,pnr:f.pnr.checked,motivo:f.motivo.value})};
+for(const p of ['my','ad'])F(p).pnr.addEventListener('change',()=>{motivoVis(p);if(F(p).pnr.checked)F(p).motivo.focus()});
+// texto do cadastro na mensagem de "salvo"
+const cadMsg=e=>[e.coord?fmtC(e.coord):'',e.obs?'obs.: '+e.obs:'',e.pnr?'ATENÇÃO PNR'+(e.motivo?' - '+e.motivo:''):''].filter(Boolean).join(' · ');
 // meus endereços corrigidos
 function saveMineForm(){
   const c=formRead('my');if(c.err){mySay('Não salvei: '+c.err+'.');return}
@@ -770,12 +791,12 @@ function saveMineForm(){
   const editing=myEdit>=0;
   if(editing)mine[myEdit]=e;else mine.push(e);
   saveMine();rememberCity(e.cidade);myEdit=-1;formReset('my');drawLists();
-  mySay(`${editing?'Salvo':'Adicionado'}: ${e.rua}, ${numTxt(e.numero)} (${e.cidade}) → ${fmtC(e.coord)}`);
+  mySay(`${editing?'Salvo':'Adicionado'}: ${e.rua}, ${numTxt(e.numero)} (${e.cidade}) → ${cadMsg(e)}`);
   if(stops.length)render();
 }
 $('mySave').addEventListener('click',saveMineForm);
 $('myCancel').addEventListener('click',()=>{myEdit=-1;formReset('my');mySay('')});
-for(const id of ['myRua','myNum','myCity','myCoord','myObs'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveMineForm()}});
+for(const id of ['myRua','myNum','myCity','myCoord','myObs','myMotivo'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveMineForm()}});
 $('myList').addEventListener('click',e=>{
   const ed=e.target.closest('button[data-e]'),rm=e.target.closest('button[data-i]');
   if(ed){const i=+ed.dataset.e;myEdit=i;formFill('my',mine[i],`Editando: ${mine[i].rua}, ${numTxt(mine[i].numero)}`);mySay('');return}
@@ -783,7 +804,7 @@ $('myList').addEventListener('click',e=>{
 });
 // "Copiar para enviar": uma linha por endereço, colunas separadas por tabulação (cola certinho no Google Planilhas)
 $('myCopy').addEventListener('click',async()=>{
-  const t=mine.map(e=>[e.rua,numTxt(e.numero),e.cidade,fmtC(e.coord),e.obs||''].map(v=>String(v).replace(/[\t\r\n]+/g,' ')).join('\t')).join('\n');
+  const t=mine.map(e=>[e.rua,numTxt(e.numero),e.cidade,fmtC(e.coord),e.obs||'','',e.pnr?'Sim':'',e.motivo||''].map(v=>String(v).replace(/[\t\r\n]+/g,' ')).join('\t')).join('\n');
   let ok=false;
   try{await navigator.clipboard.writeText(t);ok=true}catch(e){
     try{const ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();ok=document.execCommand('copy');ta.remove()}catch(err){}
@@ -813,7 +834,7 @@ function saveAdminForm(){
 }
 $('adSave').addEventListener('click',saveAdminForm);
 $('adCancel').addEventListener('click',()=>{adEdit=null;formReset('ad');adSay('')});
-for(const id of ['adRua','adNum','adCity','adCoord','adObs'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveAdminForm()}});
+for(const id of ['adRua','adNum','adCity','adCoord','adObs','adMotivo'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveAdminForm()}});
 $('adAll').addEventListener('change',()=>{$('adAllWarn').hidden=!(adEdit&&adEdit.todos&&!$('adAll').checked)});
 $('adSearch').addEventListener('input',drawLists);
 $('adList').addEventListener('click',e=>{
@@ -873,6 +894,27 @@ function render(){
   $('sGps').textContent=total;
   $('sGpsInfo').textContent=total?'Ajuste de GPS: '+[g.fix?`${g.fix} endereço${g.fix>1?'s':''} corrigido${g.fix>1?'s':''}`:'',g.viz?`${g.viz} endereço${g.viz>1?'s':''} vizinho${g.viz>1?'s':''}`:''].filter(Boolean).join(' · ')+'. As outras linhas ficaram com o GPS da Shopee.':'Nenhum ajuste de GPS: todas as linhas ficaram com o GPS da Shopee.';
   $('sFile').textContent=srcName+' → '+fname+'-otimizada.xlsx';
+  $('sRota').textContent=rotaInfo([headers,...rows],srcName).txt;
+  const pn=stops.filter(s=>s.cad&&s.cad.pnr).map(s=>({addr:cleanStreet(s),motivo:s.cad.motivo}));
+  pnrBox($('sPnr'),pn);
+}
+// "Rota de 11/12/2026 · AT20261211ESJ9N": a data vem do AT ID (AT + ano mês dia); sem AT ID, do nome do arquivo
+function rotaInfo(aoa,name){
+  let h=-1,iA=-1;
+  for(let i=0;i<Math.min(10,aoa.length)&&iA<0;i++){const r=aoa[i]||[];const j=r.findIndex(c=>norm(c)==='at id');if(j>=0){h=i;iA=j}}
+  const ats=[];
+  if(iA>=0)for(const r of aoa.slice(h+1))for(const v of String((r||[])[iA]??'').split(/[\/,]/)){const t=v.trim();if(/^AT\w+$/i.test(t)&&!ats.includes(t.toUpperCase()))ats.push(t.toUpperCase())}
+  let data='';
+  const m=ats.length&&ats[0].match(/^AT(\d{4})(\d{2})(\d{2})/);
+  if(m)data=`${m[3]}/${m[2]}/${m[1]}`;
+  else{const f=String(name||'').match(/(\d{1,2})[-_.](\d{1,2})[-_.](\d{4})/);if(f)data=`${f[1].padStart(2,'0')}/${f[2].padStart(2,'0')}/${f[3]}`}
+  const txt=(data?`Rota de ${data}`:'Rota sem data')+(ats.length?` · ${ats.slice(0,3).join(', ')}${ats.length>3?' …':''}`:' · sem AT ID')+(ats.length>1?' (atenção: mais de um AT ID nesta planilha)':'');
+  return {data,ats,txt};
+}
+// quadro amarelo: "X endereços com atenção" e a lista deles
+function pnrBox(el,list){
+  if(!el)return;el.hidden=!list.length;if(!list.length){el.innerHTML='';return}
+  el.innerHTML=`<b>${list.length} endereço${list.length>1?'s':''} com atenção (PNR)</b><ul>${list.map(x=>`<li>${x.i?esc(x.i)+'. ':''}${esc(x.addr)}${x.motivo?' — '+esc(x.motivo):''}</li>`).join('')}</ul>`;
 }
 
 function load(aoa,name){
@@ -884,8 +926,12 @@ function load(aoa,name){
   guess();group();
 }
 
+// cada planilha começa do zero: apaga tudo da rota anterior antes de ler a nova
+function limparRota(){rows=[];headers=[];map={};stops=[];srcName='';fname='rota';$('out').hidden=true}
+let leitura=0; // se escolher outra planilha antes de terminar, a leitura antiga é descartada
 async function readFile(f){
   if(!f)return;
+  const eu=++leitura;limparRota();
   say('Lendo a planilha…');
   refreshShared(); // pega a lista compartilhada mais nova (se tiver internet); quando chegar, o resultado é refeito
   try{
@@ -893,8 +939,9 @@ async function readFile(f){
     const isZip=u[0]===0x50&&u[1]===0x4B;
     if(isZip&&typeof DecompressionStream==='undefined'){say('Este navegador é antigo para ler .xlsx. Atualize o Chrome ou abra no computador.');return}
     const aoa=isZip?await readXlsx(buf):readCsv(new TextDecoder().decode(u));
+    if(eu!==leitura)return;
     say('');load(aoa,f.name);
-  }catch(err){$('out').hidden=true;say(NOT_SHOPEE)}
+  }catch(err){if(eu!==leitura)return;limparRota();say(NOT_SHOPEE)}
 }
 $('file').addEventListener('change',e=>{readFile(e.target.files[0]);e.target.value=''});
 const dz=$('drop');
@@ -919,12 +966,23 @@ function lean(){
   const extraN=new Set([...EXTRA,...OLD_EXTRA,'Qtd pacotes','Complementos','Notas','Ajuste de GPS','Endereços originais'].map(norm));
   const keep=headers.map((h,i)=>i).filter(i=>!extraN.has(norm(headers[i])));
   return [[...keep.map(i=>headers[i]||'Coluna '+(i+1)),...EXTRA],
-    ...stops.map(s=>[...keep.map(i=>cell(s,i)),s.items.length,complements(s),notes(s),s.gps?GPS_LABEL[s.gps.tipo]:'',...(needFull?[hasGps(s)?'':fullAddr(s)]:[]),originals(s)])];
+    ...stops.map(s=>[...keep.map(i=>cell(s,i)),s.items.length,complements(s),notasDe(s),s.gps?GPS_LABEL[s.gps.tipo]:'',...(needFull?[hasGps(s)?'':fullAddr(s)]:[]),originals(s)])];
 }
+// Notas: "ATENÇÃO PNR - motivo", depois a observação cadastrada, depois as descrições do cliente (só texto simples)
+const PNR_TXT='ATENÇÃO PNR';
+function notasDe(s){
+  const c=s.cad,n=notes(s);
+  const pnr=c&&c.pnr?PNR_TXT+(c.motivo?' - '+c.motivo:''):'';
+  const obs=c&&c.obs&&!norm(n).includes(norm(c.obs))?c.obs:'';
+  return [pnr,obs,n].filter(Boolean).join(' · ');
+}
+// linhas com Atenção PNR (pela coluna Notas): saem pintadas de amarelo
+const pnrRows=L=>{const iN=L[0].findIndex(h=>norm(h)==='notas');const out=new Set();if(iN<0)return out;L.forEach((r,i)=>{if(i&&isPnrNota(r[iN]))out.add(i)});return out};
+const isPnrNota=v=>/^atencao pnr\b/.test(norm(v));
 function leanBlob(){
   const L=lean(),w={'Qtd pacotes':12,'Complementos':40,'Notas':40,'Ajuste de GPS':20,'Endereço completo':52,'Endereços originais':70};
   const n=L[0].findIndex(h=>h==='Qtd pacotes');
-  return writeXlsx(L,L[0].map((h,i)=>i>=n?w[h]:i===map.addr?40:i===map.code?40:i===map.seq?18:14));
+  return writeXlsx(L,L[0].map((h,i)=>i>=n?w[h]:i===map.addr?40:i===map.code?40:i===map.seq?18:14),pnrRows(L));
 }
 $('dl').addEventListener('click',()=>{
   if(!stops.length)return;
@@ -947,9 +1005,9 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))addEventLis
 // peças usadas pelo "Organizar rota" (route.js)
 // planilha original da Shopee → a mesma correção da parte 1 (devolve null se não for planilha de rota)
 function corrigirAoa(aoa,name){
-  load(aoa,name);
-  if(!stops.length){say('');$('out').hidden=true;return null}
+  leitura++;limparRota();load(aoa,name);
+  if(!stops.length){limparRota();say('');return null}
   return lean();
 }
-window.RO={readXlsx,readCsv,writeXlsx,norm,esc,streetTokens,nameMatch,isAdmin,lsGet,lsSet,dist,corrigirAoa};
+window.RO={readXlsx,readCsv,writeXlsx,norm,esc,streetTokens,nameMatch,isAdmin,lsGet,lsSet,dist,corrigirAoa,rotaInfo,pnrBox,isPnrNota,pnrRows};
 }

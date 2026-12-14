@@ -65,3 +65,9 @@ h2.part{font-size:20px;margin:26px 0 4px;font-weight:800}
 input[type=range]{width:100%;accent-color:var(--acc);min-height:36px}
 .range{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}
 .smap svg{width:100%;height:auto;background:var(--card);border-radius:12px;margin-top:8px;color:var(--ink)}
+/* endereços com Atenção (PNR) e identificação da rota */
+.rotaid{font-weight:700;margin:10px 0 0;padding:8px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
+.pnrbox{margin-top:10px;padding:10px 14px;border-radius:12px;background:#fff3a3;color:#3d3300;border:2px solid #e0c200}.pnrbox ul{margin:6px 0 0;padding-left:20px;font-size:14px}
+.errbox{margin-top:10px;padding:10px 14px;border-radius:12px;background:#fde2e2;color:#7a1010;border:2px solid #d33;font-weight:600;overflow-wrap:anywhere}
+.tag.pnr{background:#ffd60a;color:#3d3300}.pnrtxt{display:block;font-style:normal;font-weight:600;color:light-dark(#7a5f00,#ffd60a)}
+.drop.busy{opacity:.5;pointer-events:none}

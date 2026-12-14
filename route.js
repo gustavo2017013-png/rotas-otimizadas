@@ -10,7 +10,7 @@
 const RO=window.RO;if(!RO)return;
 const $=id=>document.getElementById(id);
 const sayIn=id=>t=>{const m=$(id);if(!m)return;m.textContent=t;m.style.display=t?'block':'none'};
-const rtSay=sayIn('rtMsg'),seSay=sayIn('seMsg'),ptSay=sayIn('ptMsg');
+const rtSay=sayIn('rtMsg'),rtSayG=rtSay,seSay=sayIn('seMsg'),ptSay=sayIn('ptMsg');
 const KEY_PART='rotasPartida',KEY_SENT='rotasSentidos';
 
 // ---------- trechos com sentido preferido (só neste celular) ----------
@@ -364,7 +364,9 @@ function readStops(aoa){
 
 // ---------- organizar ----------
 let lastOut=null,lastName='rota';
-async function organizar(aoa,name){
+async function organizar(aoa,name,fonte,eu=++RUN){
+  // se outra planilha for escolhida no meio, esta para na hora (nada dela é aproveitado)
+  const rtSay=t=>{if(eu!==RUN)throw new Error('substituida');rtSayG(t)};
   rtSay('');$('rtOut').hidden=true;lastOut=null;
   const r=readStops(aoa);if(r.err){rtSay(r.err);return}
   // ponto de partida
@@ -554,8 +556,18 @@ async function organizar(aoa,name){
   // planilha na nova ordem (coluna "Ordem" na frente; as outras colunas como estavam)
   const keep=r.header.map((h,i)=>i).filter(i=>i!==r.iOrd);
   const rows=[...order.map(k=>inMap[k]),...outMap];
-  lastOut=[['Ordem',...keep.map(i=>r.header[i])],...rows.map((s,k)=>[k+1,...keep.map(i=>s.row[i]??'')])];
+  const saida=[['Ordem',...keep.map(i=>r.header[i])],...rows.map((s,k)=>[k+1,...keep.map(i=>s.row[i]??'')])];
+  if(eu!==RUN)return; // outra planilha foi escolhida no meio: este resultado é descartado
+  // CONFERÊNCIA: toda Sequence e todo SPX TN da planilha organizada existem na planilha escolhida, e nenhum falta
+  const conf=conferir(fonte||aoa,saida);
+  $('rtRota').textContent=RO.rotaInfo(fonte||aoa,name).txt;
+  $('rtErr').hidden=conf.ok;$('rtErr').textContent=conf.ok?'':conf.msg;$('rtBtns').hidden=!conf.ok;
+  lastOut=conf.ok?saida:null;
   lastName=String(name||'rota').replace(/\.[^.]+$/,'').replace(/-otimizada$/,'')+'-rota.xlsx';
+  // endereços com Atenção (PNR): quadro amarelo com a lista (pela coluna Notas)
+  {const iN=saida[0].findIndex(h=>RO.norm(h)==='notas'),iA=saida[0].findIndex(h=>RO.norm(h)==='destination address');const pn=[];
+   if(iN>=0)saida.forEach((row,i)=>{if(i&&RO.isPnrNota(row[iN])){const m=String(row[iN]).split(' · ')[0].replace(/^\s*ATEN\S*\s+PNR\s*-?\s*/i,'');pn.push({i:String(row[0]),addr:String(row[iA]??'').split(',').slice(0,2).join(','),motivo:m})}});
+   RO.pnrBox($('rtPnr'),pn)}
   // resumo
   $('rtOut').hidden=false;
   $('rtStops').textContent=rows.length;$('rtKm').textContent=our.ok?our.km.toFixed(1).replace('.',','):'?';$('rtRet').textContent=our.ok?our.ret:'?';
@@ -573,24 +585,54 @@ async function organizar(aoa,name){
   if(outMap.length)info.push(`${outMap.length} parada${outMap.length>1?'s':''} sem GPS ou fora do mapa de Paiçandu/Água Boa ficaram no fim da lista: confira.`);
   if(bad.length)info.push('Trecho com sentido preferido que não achei no mapa: '+bad.join(' · '));
   $('rtInfo').textContent=info.join(' ');
-  rtSay('');
-  window.__rotaDebug={passFn:PASS_FN,blockOf,blocksAll:blocks,evalOrder:ord=>{const rr=bestDirs(ord,optsOf,S0,C,O);return {...statsCh(rr.choice),curtas:rr.choice.filter(m=>modes[m].sh).length,choice:rr.choice}},order,choice,opts,modes,isoSet,header:r.header,inMap,our,theirs,fora,blocks,g,B,Um,Mm,O,S0u,startOpts:st.opts}; // para conferência
+  rtSay(conf.ok?'':'Não deixei baixar: a conferência achou diferença entre a planilha organizada e a que você escolheu.');
+  window.__rotaDebug={conf,passFn:PASS_FN,blockOf,blocksAll:blocks,evalOrder:ord=>{const rr=bestDirs(ord,optsOf,S0,C,O);return {...statsCh(rr.choice),curtas:rr.choice.filter(m=>modes[m].sh).length,choice:rr.choice}},order,choice,opts,modes,isoSet,header:r.header,inMap,our,theirs,fora,blocks,g,B,Um,Mm,O,S0u,startOpts:st.opts}; // para conferência
 }
+// Sequence e SPX TN: os da planilha organizada têm que ser exatamente os da planilha escolhida
+function conferir(fonte,saida){
+  const acha=aoa=>{for(let i=0;i<Math.min(10,aoa.length);i++){const H=(aoa[i]||[]).map(h=>RO.norm(h));const s=H.findIndex(h=>h==='sequence'||h==='sequencia'),t=H.indexOf('spx tn');if(s>=0||t>=0)return {h:i,s,t}}return null};
+  const toks=(aoa,c,j)=>{const set=new Set();for(const r of aoa.slice(c.h+1))for(const v of String((r||[])[j]??'').split(/[,\/;\s]+/)){let x=v.trim().toUpperCase().replace(/^(\d+)[.,]0+$/,'$1');if(x&&x!=='-'&&x!=='+')set.add(x)}return set};
+  const a=acha(fonte),b=acha(saida);
+  if(!a||!b)return {ok:false,msg:'Não consegui conferir: a planilha não tem as colunas Sequence e SPX TN. Não deixei baixar.'};
+  const erros=[];
+  for(const [nome,ja,jb] of [['Sequence',a.s,b.s],['SPX TN',a.t,b.t]]){
+    if(ja<0&&jb<0)continue;
+    if(ja<0||jb<0){erros.push(`a coluna ${nome} sumiu`);continue}
+    const A=toks(fonte,a,ja),Bs=toks(saida,b,jb);
+    const sobra=[...Bs].filter(x=>!A.has(x)),falta=[...A].filter(x=>!Bs.has(x));
+    if(sobra.length)erros.push(`${sobra.length} ${nome} que não existe${sobra.length>1?'m':''} na sua planilha (${sobra.slice(0,5).join(', ')}${sobra.length>5?' …':''})`);
+    if(falta.length)erros.push(`falta${falta.length>1?'m':''} ${falta.length} ${nome} da sua planilha (${falta.slice(0,5).join(', ')}${falta.length>5?' …':''})`);
+  }
+  return erros.length?{ok:false,msg:'ERRO: a planilha organizada não bate com a que você escolheu: '+erros.join('; ')+'. Não deixei baixar. Escolha a planilha de novo.'}:{ok:true};
+}
+if(location.hostname==='localhost')window.__conferir=conferir; // só nos testes no computador
+// cada planilha começa do zero: apaga o resultado e tudo o que sobrou da rota anterior
+let RUN=0;
+function limparOrganizar(){
+  lastOut=null;lastName='rota';window.__rotaDebug=null;
+  NEAR_PAIRS=[];PASS_FN=null;PASS_S0=null;STOP_BLOCK=null;POSB=null;G=null;
+  $('rtOut').hidden=true;for(const id of ['rtRota','rtInfo','rtForaList','rtErr'])$(id).textContent='';
+  $('rtErr').hidden=true;$('rtBtns').hidden=false;RO.pnrBox($('rtPnr'),[]);
+}
+const ocupado=on=>{const inp=$('rtFile');inp.disabled=on;inp.closest('label').classList.toggle('busy',on)};
 $('rtFile').addEventListener('change',async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
+  const eu=++RUN;limparOrganizar();ocupado(true);
   rtSay('Lendo a planilha…');
   try{
     const buf=await f.arrayBuffer(),u=new Uint8Array(buf),isZip=u[0]===0x50&&u[1]===0x4B;
-    let aoa=isZip?await RO.readXlsx(buf):RO.readCsv(new TextDecoder().decode(u));
-    if(!ehCorrigida(aoa)){
+    const fonte=isZip?await RO.readXlsx(buf):RO.readCsv(new TextDecoder().decode(u));
+    let aoa=fonte;
+    if(!ehCorrigida(fonte)){
       rtSay('Corrigindo a planilha da Shopee…');
-      aoa=RO.corrigirAoa(aoa,f.name);
+      aoa=RO.corrigirAoa(fonte,f.name);
       if(!aoa){rtSay(NAO_ROTA);return}
     }
-    await organizar(aoa,f.name);
-  }catch(err){rtSay(NAO_ROTA)}
+    await organizar(aoa,f.name,fonte,eu);
+  }catch(err){if(eu===RUN){limparOrganizar();rtSay(NAO_ROTA)}}
+  finally{if(eu===RUN)ocupado(false)}
 });
-const rtBlob=()=>RO.writeXlsx(lastOut,lastOut[0].map((h,i)=>i===0?8:/destination address/i.test(h)?44:/notas|complementos/i.test(h)?36:14));
+const rtBlob=()=>RO.writeXlsx(lastOut,lastOut[0].map((h,i)=>i===0?8:/destination address/i.test(h)?44:/notas|complementos/i.test(h)?36:14),RO.pnrRows(lastOut));
 $('rtDl').addEventListener('click',()=>{
   if(!lastOut)return;
   const url=URL.createObjectURL(rtBlob()),a=document.createElement('a');a.href=url;a.download=lastName;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
