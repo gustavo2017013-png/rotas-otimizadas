@@ -624,6 +624,12 @@ async function organizar(aoa,name,fonte,eu=++RUN){
   const keep=r.header.map((h,i)=>i).filter(i=>i!==r.iOrd);
   const rows=[...order.map(k=>inMap[k]),...outMap];
   const saida=[['Ordem',...keep.map(i=>r.header[i])],...rows.map((s,k)=>[k+1,...keep.map(i=>s.row[i]??'')])];
+  // Sequence com o aviso "(ATENÇÃO PNR - motivo)" no fim: planilha corrigida antes desta versão ainda não tem; o motivo vem das Notas
+  {const iS=saida[0].findIndex(h=>{const x=RO.norm(h);return x==='sequence'||x==='sequencia'}),iN=saida[0].findIndex(h=>RO.norm(h)==='notas');
+   if(iS>=0&&iN>=0)for(let i=1;i<saida.length;i++){const nt=String(saida[i][iN]??'');if(!RO.isPnrNota(nt))continue;
+     const sq=String(saida[i][iS]??'');if(/\(\s*ATEN\S*\s+PNR\b/i.test(sq))continue;
+     const motivo=nt.split(' · ')[0].replace(/^\s*ATEN\S*\s+PNR\s*-?\s*/i,'').trim();const base=RO.tiraAviso(sq);
+     saida[i][iS]=(base?base+' ':'')+RO.pnrAviso(motivo)}}
   if(eu!==RUN)return; // outra planilha foi escolhida no meio: este resultado é descartado
   // CONFERÊNCIA: toda Sequence e todo SPX TN da planilha organizada existem na planilha escolhida, e nenhum falta
   const conf=conferir(fonte||aoa,saida);
@@ -661,12 +667,13 @@ async function organizar(aoa,name,fonte,eu=++RUN){
   if(isoL.length)info.push(`Confira o GPS da${isoL.length>1?'s':''} parada${isoL.length>1?'s':''} isolada${isoL.length>1?'s':''}: se estiver errado, corrija no cadastro de endereços.`);
   $('rtInfo').textContent=info.join(' ');
   rtSay(conf.ok?'':'Não deixei baixar: a conferência achou diferença entre a planilha organizada e a que você escolheu.');
-  window.__rotaDebug={conf,passFn:PASS_FN,blockOf,blocksAll:blocks,evalOrder:ord=>{const rr=bestDirs(ord,optsOf,S0,C,O);return {...statsCh(rr.choice),curtas:rr.choice.filter(m=>modes[m].sh).length,choice:rr.choice}},order,choice,opts,modes,isoSet,header:r.header,inMap,our,theirs,fora,blocks,g,B,Um,Mm,O,S0u,startOpts:st.opts,C,S0,S0m,optsOf}; // para conferência
+  window.__rotaDebug={conf,passFn:PASS_FN,blockOf,blocksAll:blocks,evalOrder:ord=>{const rr=bestDirs(ord,optsOf,S0,C,O);return {...statsCh(rr.choice),curtas:rr.choice.filter(m=>modes[m].sh).length,choice:rr.choice}},order,choice,opts,modes,isoSet,header:r.header,inMap,our,theirs,fora,blocks,g,B,Um,Mm,O,S0u,startOpts:st.opts,C,S0,S0m,optsOf,saida}; // para conferência
 }
 // Sequence e SPX TN: os da planilha organizada têm que ser exatamente os da planilha escolhida
+// (o aviso "(ATENÇÃO PNR - …)" no fim da Sequence é ignorado)
 function conferir(fonte,saida){
   const acha=aoa=>{for(let i=0;i<Math.min(10,aoa.length);i++){const H=(aoa[i]||[]).map(h=>RO.norm(h));const s=H.findIndex(h=>h==='sequence'||h==='sequencia'),t=H.indexOf('spx tn');if(s>=0||t>=0)return {h:i,s,t}}return null};
-  const toks=(aoa,c,j)=>{const set=new Set();for(const r of aoa.slice(c.h+1))for(const v of String((r||[])[j]??'').split(/[,\/;\s]+/)){let x=v.trim().toUpperCase().replace(/^(\d+)[.,]0+$/,'$1');if(x&&x!=='-'&&x!=='+')set.add(x)}return set};
+  const toks=(aoa,c,j)=>{const set=new Set();for(const r of aoa.slice(c.h+1))for(const v of RO.tiraAviso((r||[])[j]).split(/[,\/;\s]+/)){let x=v.trim().toUpperCase().replace(/^(\d+)[.,]0+$/,'$1');if(x&&x!=='-'&&x!=='+')set.add(x)}return set};
   const a=acha(fonte),b=acha(saida);
   if(!a||!b)return {ok:false,msg:'Não consegui conferir: a planilha não tem as colunas Sequence e SPX TN. Não deixei baixar.'};
   const erros=[];

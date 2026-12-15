@@ -1007,6 +1007,7 @@ function lean(){
   const cell=(s,i)=>{
     if(s.gps&&s.gps.coord&&(i===map.lat||i===map.lon))return s.gps.coord[i===map.lat?0:1];
     if(i===map.addr)return addrForCircuit(s);
+    if(i===map.seq)return seqComPnr(s.label,s.cad);
     return merged(s,i);
   };
   // se a planilha já foi otimizada antes, as colunas extras antigas saem e entram as novas (sem repetir)
@@ -1023,6 +1024,11 @@ function notasDe(s){
   const obs=c&&c.obs&&!norm(n).includes(norm(c.obs))?c.obs:'';
   return [pnr,obs,n].filter(Boolean).join(' · ');
 }
+// Sequence com o aviso no fim (o Circuit só mostra a Sequence na parada): "115 (ATENÇÃO PNR - motivo)".
+// O motivo vai inteiro, como foi cadastrado. Se a Sequence já tiver o aviso (planilha corrigida de novo), não repete.
+const pnrAviso=motivo=>`(${PNR_TXT}${motivo?' - '+String(motivo).trim():''})`;
+const tiraAviso=v=>String(v??'').replace(/\s*\(\s*ATEN\S*\s+PNR\b[\s\S]*\)\s*$/i,'').trim();
+function seqComPnr(label,cad){const base=tiraAviso(label);return cad&&cad.pnr?(base?base+' ':'')+pnrAviso(cad.motivo):base}
 // linhas com Atenção PNR (pela coluna Notas): saem pintadas de amarelo
 const pnrRows=L=>{const iN=L[0].findIndex(h=>norm(h)==='notas');const out=new Set();if(iN<0)return out;L.forEach((r,i)=>{if(i&&isPnrNota(r[iN]))out.add(i)});return out};
 const isPnrNota=v=>/^atencao pnr\b/.test(norm(v));
@@ -1056,5 +1062,5 @@ function corrigirAoa(aoa,name){
   if(!stops.length){limparRota();say('');return null}
   return lean();
 }
-window.RO={readXlsx,readCsv,writeXlsx,norm,esc,streetTokens,nameMatch,isAdmin,lsGet,lsSet,dist,corrigirAoa,rotaInfo,pnrBox,isPnrNota,pnrRows};
+window.RO={readXlsx,readCsv,writeXlsx,norm,esc,streetTokens,nameMatch,isAdmin,lsGet,lsSet,dist,corrigirAoa,rotaInfo,pnrBox,isPnrNota,pnrRows,pnrAviso,tiraAviso};
 }
