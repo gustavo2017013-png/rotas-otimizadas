@@ -621,36 +621,75 @@ async function callScript(payload){
   const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),20000);
   try{
     // corpo em texto simples (o Apps Script não aceita outro tipo vindo do navegador)
-    const res=await fetch(a.script,{method:'POST',body:JSON.stringify({...payload,chave:a.key}),credentials:'omit',referrerPolicy:'no-referrer',redirect:'follow',signal:ctl.signal});
+    let res;
+    try{res=await fetch(a.script,{method:'POST',body:JSON.stringify({...payload,chave:a.key}),credentials:'omit',referrerPolicy:'no-referrer',redirect:'follow',signal:ctl.signal})}
+    catch(e){throw new Error(e&&e.name==='AbortError'?'demora':'internet')}
     const j=await res.json().catch(()=>null);
-    if(!j)throw new Error('resposta');
+    if(!j||typeof j!=='object')throw new Error('resposta');
     return j;
   }finally{clearTimeout(tm)}
 }
+// motivo da falha em português simples
+const FALHA={
+  internet:'Sem internet: não consegui falar com o Apps Script.',
+  demora:'O Apps Script demorou demais para responder (internet fraca?).',
+  resposta:'O Apps Script respondeu de um jeito que o app não entende. Confira em Configurações se o endereço do Apps Script está certo e se ele está implantado para “Qualquer pessoa”.',
+  script:'O endereço do Apps Script em Configurações não está certo.',
+  chave:'Chave errada: o Apps Script recusou a chave de administrador. Confira a chave em Configurações.',
+  versao:'O Apps Script está desatualizado: faça a atualização para a versão 3. Endereço sem coordenadas ou com Atenção (PNR) só é aceito na versão 3 (na versão antiga a Atenção e o Motivo se perdiam).'};
+const falhaMsg=e=>FALHA[e&&e.message]||FALHA.internet;
+// versão do Apps Script (a 3 aceita endereço sem coordenadas e a Atenção PNR); perguntada uma vez por abertura do app
+let scriptVer=null;
+async function versaoScript(){
+  if(scriptVer!=null)return scriptVer;
+  const j=await callScript({acao:'testar'});
+  if(!j.ok)throw new Error(j.erro==='chave'?'chave':'resposta');
+  scriptVer=+j.versao||2;return scriptVer;
+}
+const precisaV3=e=>!!e&&(!e.coord||!!e.pnr||!!e.motivo);
+// motivo da última falha de cada endereço, mostrado no próprio cartão da lista
+const ERR_KEY='rotasAdminErros';
+let cardErr=(()=>{const v=lsGet(ERR_KEY);return v&&typeof v==='object'&&!Array.isArray(v)?v:{}})();
+const setCardErr=(e,t)=>{if(!e)return;const k=addrKey2(e);if(t)cardErr[k]=t;else delete cardErr[k];lsSet(ERR_KEY,cardErr)};
+const CARD={internet:'Ainda não foi: sem internet. O app tenta de novo sozinho.',demora:'Ainda não foi: o Apps Script demorou para responder (internet fraca?). O app tenta de novo sozinho.',
+  resposta:'Ainda não foi: o Apps Script não respondeu direito. Confira o endereço dele em Configurações.',script:'Não foi: o endereço do Apps Script em Configurações não está certo.',
+  chave:'Não foi: chave errada. Confira a chave em Configurações.',versao:'Não foi: o Apps Script está desatualizado. Atualize para a versão 3.'};
+const cardMsg=e=>CARD[e&&e.message]||CARD.internet;
 let flushing=false;
-// devolve {refused} para quem chamou explicar certo (chave recusada ≠ sem internet)
-async function flushQueue(){
-  if(flushing||!queue.length||!isAdmin())return {refused:!isAdmin()&&!!adm().key};
-  flushing=true;let sent=0,refused=false;
+// envia a fila; quando falha, mostra o motivo (vermelho, a tela rola até a mensagem)
+async function flushQueue(quieto){
+  const alerta=quieto?(t,e)=>{adSay0(t);$('adMsg').classList.toggle('err',!!e)}:adAlert; // tentativa automática: não rola a tela
+  if(flushing)return {busy:true};
+  if(!queue.length||!isAdmin())return {refused:!isAdmin()&&!!adm().key};
+  flushing=true;let sent=0,refused=false,erro='',perdeu=false;
   try{
     while(queue.length){
-      const op=queue[0];let j;
-      try{j=await callScript({acao:op.acao,id:op.id,endereco:op.endereco,antes:op.antes})}catch(e){break} // sem internet: tenta depois
-      if(j.ok){queue.shift();recent.push({...op,t:Date.now()});sent++}
-      else if(j.erro==='chave'){refused=true;break}
-      else{queue.shift();adSay(`O script não aceitou uma mudança (${String(j.erro||'erro').slice(0,80)}).`+(/inv[aá]lido/.test(String(j.erro))?' Endereço sem coordenadas ou com Atenção (PNR) precisa do Apps Script versão 3.':''))}
+      const op=queue[0];
+      if(op.acao!=='apagar'&&precisaV3(op.endereco)){
+        let v;try{v=await versaoScript()}catch(e){if(e.message==='chave'){refused=true;setCardErr(op.endereco,CARD.chave)}else{erro=falhaMsg(e);setCardErr(op.endereco,cardMsg(e))}break}
+        if(v<3){queue.shift();erro=FALHA.versao;perdeu=true;setCardErr(op.endereco,CARD.versao);continue}
+      }
+      let j;
+      try{j=await callScript({acao:op.acao,id:op.id,endereco:op.endereco,antes:op.antes})}catch(e){erro=falhaMsg(e);setCardErr(op.endereco,cardMsg(e));break} // tenta de novo depois
+      if(j.ok){queue.shift();recent.push({...op,t:Date.now()});sent++;setCardErr(op.endereco,null)}
+      else if(j.erro==='chave'){refused=true;setCardErr(op.endereco,CARD.chave);break}
+      else{queue.shift();perdeu=true;const t=String(j.erro||'erro').slice(0,80);
+        if(/inv[aá]lido/.test(t)){scriptVer=null;if(precisaV3(op.endereco)){scriptVer=2;erro=FALHA.versao;setCardErr(op.endereco,CARD.versao)}else{erro=`O Apps Script recusou o endereço (${t}): confira rua, cidade e coordenadas.`;setCardErr(op.endereco,`Não foi: o Apps Script recusou o endereço (${t}). Confira rua, cidade e coordenadas.`)}}
+        else{erro=`O Apps Script não aceitou a mudança (${t}).`;setCardErr(op.endereco,`Não foi: o Apps Script não aceitou (${t}).`)}}
     }
   }finally{
     flushing=false;lsSet(QUEUE_KEY,queue);lsSet(RECENT_KEY,recent);
-    if(refused){const a=adm();lsSet(ADM_KEY,{...a,ok:false});adSay('A chave de administrador foi recusada. Confira em Configurações.')}
-    else if(sent&&!queue.length)adSay('Salvo. Chega nos colegas em alguns minutos.');
     drawLists();if(stops.length)render();
+    if(refused){const a=adm();lsSet(ADM_KEY,{...a,ok:false});alerta(FALHA.chave+(queue.length?' A mudança ficou guardada.':''),true)}
+    else if(erro)alerta(erro+(queue.length?' A mudança ficou guardada e o app tenta de novo sozinho.':perdeu?' O endereço continua salvo neste celular.':''),true)
+    else if(sent&&!queue.length)adSay('Salvo. Chega nos colegas em alguns minutos.');
   }
-  return {refused};
+  return {refused,erro,sent};
 }
 function enqueue(op){queue.push({...op,q:Date.now()});lsSet(QUEUE_KEY,queue);drawLists();return flushQueue()}
-const afterSend=(msg='Não consegui enviar agora (sem internet?). Guardei a mudança e o app tenta de novo sozinho.')=>r=>{if(r&&r.refused)adSay('A chave de administrador foi recusada. A mudança ficou guardada; confira a chave em Configurações.');else if(queue.length)adSay(msg)};
-setInterval(()=>{if(queue.length)flushQueue()},60000);
+// a mensagem do resultado já é mostrada por flushQueue; aqui só o caso de já haver um envio em andamento
+const afterSend=()=>r=>{if(r&&r.busy)adSay('Já tem um envio em andamento; este vai logo em seguida.')};
+setInterval(()=>{if(queue.length)flushQueue(true)},60000);
 // lista de todos como o administrador vê: CSV + mudanças recentes/pendentes por cima
 function sharedView(){
   let list=shared.entries.map(e=>({...e}));
@@ -727,7 +766,10 @@ function computeGps(){
 
 // ----- tela -----
 const sayIn=id=>t=>{const m=$(id);m.textContent=t;m.style.display=t?'block':'none'};
-const mySay=sayIn('myMsg'),cfSay=sayIn('cfMsg'),adSay=sayIn('adMsg');
+const mySay=sayIn('myMsg'),cfSay=sayIn('cfMsg'),adSay0=sayIn('adMsg');
+const adSay=t=>{adSay0(t);$('adMsg').classList.remove('err')};
+// mensagem que precisa ser vista (erro do envio): vermelha e a tela rola até ela
+const adAlert=(t,err)=>{adSay0(t);const m=$('adMsg');m.classList.toggle('err',!!err);if(t)m.scrollIntoView({block:'center',behavior:'smooth'})};
 const numTxt=n=>n||'S/N';
 // linha de detalhe do cadastro: cidade · coordenadas · observação; e a etiqueta amarela de Atenção (PNR)
 const cadSmall=e=>[e.cidade,e.coord?fmtC(e.coord):'sem coordenadas',e.obs].filter(Boolean).map(esc).join(' · ')+(e.pnr?`<em class="pnrtxt">Atenção PNR${e.motivo?': '+esc(e.motivo):''}</em>`:'');
@@ -754,6 +796,7 @@ function drawLists(){
   $('shWarnD').hidden=!shared.warnings.length;
   $('shWarnS').textContent=`${shared.warnings.length} linha${shared.warnings.length===1?'':'s'} da planilha ignorada${shared.warnings.length===1?'':'s'} (toque para ver o motivo)`;
   $('shWarn').innerHTML=shared.warnings.map(w=>`<li>${esc(w)}</li>`).join('');
+  $('adVer').hidden=!(scriptVer!=null&&scriptVer<3);
   const qn=queue.length,q=$('adQueue');q.textContent=qn?`${qn} mudança${qn>1?'s':''} esperando internet para ser enviada${qn>1?'s':''}. O app tenta de novo sozinho.`:'';q.style.display=qn?'block':'none';
   const s=norm($('adSearch').value);
   const shown=adCache.map((x,i)=>[x,i]).filter(([x])=>!s||norm(`${x.e.rua} ${x.e.numero} ${x.e.cidade} ${x.e.obs} ${x.e.pnr?'atencao pnr '+x.e.motivo:''}`).includes(s));
@@ -761,7 +804,8 @@ function drawLists(){
     const e=x.e,tag=x.pend?'<span class="tag pend">Pendente de envio</span>':x.todos?'<span class="tag all">Todos</span>':'<span class="tag loc">Só neste celular</span>';
     const send=!x.todos?`<button data-s="${i}">Enviar para todos</button>`:'';
     const del=adConfirm===i?`<button class="danger" data-i="${i}">Confirmar: apagar</button>`:`<button data-i="${i}" aria-label="Apagar ${esc(e.rua)}">Apagar</button>`;
-    return `<li><span>${esc(e.rua)}, ${esc(numTxt(e.numero))} ${tag}${pnrTag(e)}<small>${cadSmall(e)}</small></span><span class="lbtn">${send}<button data-e="${i}" aria-label="Editar ${esc(e.rua)}">Editar</button>${del}</span></li>`;
+    const ce=cardErr[addrKey2(e)];
+    return `<li><span>${esc(e.rua)}, ${esc(numTxt(e.numero))} ${tag}${pnrTag(e)}<small>${cadSmall(e)}</small>${ce?`<b class="cerr">${esc(ce)}</b>`:''}</span><span class="lbtn">${send}<button data-e="${i}" aria-label="Editar ${esc(e.rua)}">Editar</button>${del}</span></li>`;
   }).join('')||`<li class="hint">${s?'Nada encontrado.':'Nenhum endereço corrigido ainda.'}</li>`;
 }
 // lista única do administrador: endereços de todos (com as mudanças pendentes) + os que estão só neste celular
@@ -831,7 +875,7 @@ function saveAdminForm(){
   else if(all)op={acao:'adicionar',id:newId(),endereco:e};
   adEdit=null;formReset('ad');drawLists();if(stops.length)render();
   if(!op){adSay(ed&&ed.todos?'Salvo só neste celular (saiu da lista de todos).':'Salvo só neste celular.');return}
-  adSay('Enviando para todos…');enqueue(op).then(afterSend('Sem internet agora: ficou “Pendente de envio” e o app tenta de novo sozinho.'));
+  adAlert('Enviando para todos…');enqueue(op).then(afterSend());
 }
 $('adSave').addEventListener('click',saveAdminForm);
 $('adCancel').addEventListener('click',()=>{adEdit=null;formReset('ad');adSay('')});
@@ -841,7 +885,7 @@ $('adSearch').addEventListener('input',drawLists);
 $('adList').addEventListener('click',e=>{
   const ed=e.target.closest('button[data-e]'),rm=e.target.closest('button[data-i]'),sd=e.target.closest('button[data-s]');
   if(ed){const x=adCache[+ed.dataset.e];adEdit={...x};adConfirm=-1;formFill('ad',x.e,`Editando: ${x.e.rua}, ${numTxt(x.e.numero)}`);$('adAll').checked=x.todos;$('adAllWarn').hidden=true;adSay('');drawLists();return}
-  if(sd){const x=adCache[+sd.dataset.s];adSay('Enviando para todos…');enqueue({acao:'adicionar',id:newId(),endereco:x.e}).then(afterSend('Sem internet agora: ficou “Pendente de envio” e o app tenta de novo sozinho.'));return}
+  if(sd){const x=adCache[+sd.dataset.s];setCardErr(x.e,null);adAlert(`Enviando para todos: ${x.e.rua}, ${numTxt(x.e.numero)}…`);enqueue({acao:'adicionar',id:newId(),endereco:x.e}).then(afterSend());return}
   if(rm){
     const i=+rm.dataset.i;
     if(adConfirm!==i){adConfirm=i;drawLists();adSay('Toque em “Confirmar: apagar” para apagar'+(adCache[i].todos?' (sai da lista de todos também).':'.'));return}
@@ -849,7 +893,7 @@ $('adList').addEventListener('click',e=>{
     if(x.mi>=0){mine.splice(x.mi,1);saveMine()}
     if(adEdit&&addrKey2(adEdit.e)===addrKey2(x.e)){adEdit=null;formReset('ad')}
     if(stops.length)render();
-    if(x.todos){adSay('Apagando da lista de todos…');enqueue({acao:'apagar',id:x.e.id||'',antes:antes(x.e)}).then(afterSend('Sem internet agora: ficou pendente e o app tenta de novo sozinho.'))}
+    if(x.todos){adAlert('Apagando da lista de todos…');enqueue({acao:'apagar',id:x.e.id||'',antes:antes(x.e)}).then(afterSend())}
     else{drawLists();adSay(`Apagado: ${x.e.rua}, ${numTxt(x.e.numero)}.`)}
   }
 });
@@ -859,8 +903,8 @@ $('adPush').addEventListener('click',()=>{
   const add=adminItems().filter(x=>!x.todos).map(x=>x.e);
   if(!add.length){adSay('Todos os seus endereços já estão na lista de todos.');return}
   for(const e of add)queue.push({acao:'adicionar',id:newId(),endereco:e,q:Date.now()});
-  lsSet(QUEUE_KEY,queue);adSay(`Enviando ${add.length} endereço${add.length>1?'s':''}…`);drawLists();
-  flushQueue().then(afterSend('Não consegui enviar tudo agora. Ficou “Pendente de envio” e o app tenta de novo sozinho.'));
+  lsSet(QUEUE_KEY,queue);adAlert(`Enviando ${add.length} endereço${add.length>1?'s':''}…`);drawLists();
+  flushQueue().then(afterSend());
 });
 $('shNow').addEventListener('click',()=>refreshShared());
 // configurações: chave de administrador (fica só neste celular) e endereço do Apps Script
@@ -870,10 +914,10 @@ $('cfSave').addEventListener('click',async()=>{
   if(!key){cfSay('Cole a chave de administrador.');return}
   if(!okScriptUrl(script)){cfSay('O endereço do Apps Script precisa começar com https://script.google.com/macros/s/ e terminar com /exec.');return}
   lsSet(ADM_KEY,{key,script,ok:false});cfSay('Conferindo a chave…');
-  let j=null;try{j=await callScript({acao:'testar'})}catch(e){}
-  if(j&&j.ok){lsSet(ADM_KEY,{key,script,ok:true});cfSay('Chave aceita. Agora “Endereços corrigidos” mostra os seus e os de todos numa lista só.');refreshShared();flushQueue()}
+  let j=null,falha=null;try{j=await callScript({acao:'testar'})}catch(e){falha=e}
+  if(j&&j.ok){scriptVer=+j.versao||2;lsSet(ADM_KEY,{key,script,ok:true});cfSay('Chave aceita. Agora “Endereços corrigidos” mostra os seus e os de todos numa lista só.'+(scriptVer<3?' Atenção: '+FALHA.versao:''));refreshShared();flushQueue()}
   else if(j&&j.erro==='chave'){lsSet(ADM_KEY,{key,script,ok:false});cfSay('Chave recusada. Confira se copiou a chave inteira.')}
-  else cfSay('Não consegui falar com o Apps Script agora (sem internet ou endereço errado). Guardei; tente “Salvar” de novo depois.');
+  else cfSay((falha?falhaMsg(falha):FALHA.resposta)+' Guardei; tente “Salvar” de novo depois.');
   cfgFormFill();drawLists();
 });
 $('cfOut').addEventListener('click',()=>{try{localStorage.removeItem(ADM_KEY)}catch(e){}cfgFormFill();drawLists();cfSay('A chave foi apagada deste celular.')});
@@ -886,6 +930,8 @@ formReset('my');formReset('ad');cfgFormFill();drawLists();
 addEventListener('online',()=>{refreshShared();flushQueue()});
 refreshShared(); // ao abrir o app
 flushQueue();
+// administrador: confere a versão do Apps Script ao abrir (aviso na área de administrador se for a antiga)
+if(isAdmin())versaoScript().then(()=>drawLists(),()=>{});
 
 function render(){
   $('out').hidden=false;

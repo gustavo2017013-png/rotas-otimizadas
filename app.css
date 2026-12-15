@@ -22,8 +22,10 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 .sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:22px 0 4px}
 .hint{font-size:14px;color:var(--mut);margin:8px 0}
 .glist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
-.glist li{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card);border-radius:10px;padding:4px 4px 4px 12px;overflow-wrap:anywhere}
-.glist button{min-height:44px;font-size:14px;padding:6px 12px}
+.glist li{display:flex;flex-direction:column;align-items:stretch;gap:8px;background:var(--card);border-radius:10px;padding:10px 12px;overflow-wrap:anywhere;min-width:0}
+.glist li>span:first-child{min-width:0;width:100%}
+.glist li.hint{padding:10px 12px}
+.glist button{min-height:44px;font-size:14px;padding:6px 10px}
 .gadd{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:8px;margin-top:10px;align-items:end}
 .gadd input{width:100%;font:16px system-ui,sans-serif;min-height:48px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 button.lnk{background:none;border:0;color:var(--mut);text-decoration:underline;font-size:14px;min-height:44px;padding:6px 0;margin-top:4px}
@@ -41,7 +43,7 @@ label.ck{display:flex;gap:8px;align-items:center;margin-top:10px;min-height:44px
 label.ck input{width:22px;height:22px;accent-color:var(--acc)}
 .note{font-size:14px;font-weight:600;color:var(--mut);margin-top:22px;padding-top:14px;border-top:1px solid var(--line)}
 .glist small{display:block;color:var(--mut);font-size:13px}
-.lbtn{display:flex;gap:6px;flex-shrink:0}
+.lbtn{display:flex;gap:6px;flex-wrap:wrap}
 .gform{display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:12px;border-radius:12px;background:var(--card)}
 .gform input{width:100%;font:16px system-ui,sans-serif;min-height:48px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .frow{display:flex;gap:8px}.frow button{flex:1}
@@ -59,7 +61,9 @@ label.f input{width:100%;font:16px system-ui,sans-serif;min-height:48px;padding:
 .tag.all{background:#1f7a4d;color:#fff}.tag.loc{background:var(--line);color:var(--ink)}.tag.pend{background:#b7791f;color:#fff}
 button.danger{background:#b42318;border-color:#b42318;color:#fff}
 label.ck{display:flex;gap:8px;align-items:center;min-height:44px;font-size:15px}label.ck input{width:22px;height:22px;accent-color:var(--acc)}
-.lbtn{flex-wrap:wrap;justify-content:flex-end}
+.lbtn{justify-content:flex-start}
+.cerr{display:block;margin-top:6px;padding:6px 10px;border-radius:8px;background:#fde2e2;color:#7a1010;border:1px solid #d33;font-size:14px;font-weight:600}
+.msg.err{background:#fde2e2;color:#7a1010;border:2px solid #d33;font-weight:600}
 h2.part{font-size:20px;margin:26px 0 4px;font-weight:800}
 #rota{margin-top:10px;padding-top:6px;border-top:2px solid var(--line)}
 input[type=range]{width:100%;accent-color:var(--acc);min-height:36px}
